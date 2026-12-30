@@ -2,7 +2,7 @@
 
 [Español](guia.es.md) · [English](guide.en.md) · **Português**
 
-Versão documentada: 0.6.0. Última atualização: 30 de dezembro de 2026.
+Versão documentada: 0.7.0. Última atualização: 30 de dezembro de 2026.
 
 ## 1. Resumo
 
@@ -32,7 +32,7 @@ O plugin foi escrito do zero, sem reutilizar código de outros plugins da ClearS
 5. **A ClearSale decide.** A resposta chega por webhook. Como reserva, o plugin consulta aos 5, 15, 30 e 60 minutos e, depois, a cada hora por cerca de sete dias.
 6. **O plugin aplica a decisão.** Ele muda o status do pedido e adiciona uma nota.
 
-A análise ocorre **depois da cobrança**, porque Payway, Fiserv e Mobbex, em sua configuração habitual, cobram e confirmam em uma única etapa.
+A análise ocorre **depois da cobrança**, porque Payway, Fiserv e Mobbex, em sua configuração habitual, cobram e confirmam em uma única etapa. A exceção é o [Payway para WooCommerce](#payway-para-woocommerce) em uma loja de duas etapas: nesse caso a análise ocorre **antes** da cobrança.
 
 ### Resultado conforme a resposta da ClearSale
 
@@ -61,7 +61,7 @@ A análise ocorre **depois da cobrança**, porque Payway, Fiserv e Mobbex, em su
 - `ApiKey`, `ClientID` e `ClientSecret` da ClearSale.
 - Um site público com HTTPS, para receber o webhook.
 - WP-Cron em funcionamento. Em produção, convém executá-lo com um cron do servidor.
-- Para os dados de cartão da Payway e da Fiserv, a página de pagamento clássica com `[woocommerce_checkout]`. A Mobbex funciona com a clássica e com a de blocos.
+- Para os dados de cartão da Payway e da Fiserv, a página de pagamento clássica com `[woocommerce_checkout]`. A Mobbex e o Payway para WooCommerce funcionam com a clássica e com a de blocos.
 
 ## 5. Instalação
 
@@ -85,7 +85,7 @@ A tela do plugin está apenas em espanhol. Por isso, a tabela mostra cada rótul
 | ApiKey, ClientID, ClientSecret | Credenciais da ClearSale | Vazio |
 | APP_ID del fingerprint (APP_ID do fingerprint) | Identificador usado pelos scripts | Primeiros 10 caracteres do ClientID |
 | Región de análisis (Região de análise) | `USA` ou `BRA`. A conta usada nos testes da Argentina funciona com `USA` | `USA` |
-| Medios de pago a analizar (Meios de pagamento a analisar) | Gateways cujos pedidos são enviados | Payway, Fiserv e Mobbex |
+| Medios de pago a analizar (Meios de pagamento a analisar) | Gateways cujos pedidos são enviados | Payway para WooCommerce, Payway, Fiserv e Mobbex |
 | Medios que cobran con tarjeta (Meios que cobram com cartão) | Gateways informados como cartão mesmo que não salvem os dados | Nenhum |
 | Estados que inician el análisis (Status que iniciam a análise) | Quando o pedido é enviado | Processando e Concluído |
 | Modo pasivo (Modo passivo) | Registra sem alterar pedidos. Os que já estavam retidos são liberados ou reprovados mesmo assim | Sim |
@@ -180,7 +180,8 @@ Testes realizados em 30 de dezembro de 2026 com WordPress 7.2 e WooCommerce 11.4
 | Novas tentativas, duplicados e alterações manuais | Testado com respostas simuladas |
 | Armazenamento de pedidos clássico e HPOS | Testado |
 | Webhook | Testado apenas com chamadas próprias |
-| Payway | Testado apenas com um gateway que a imita |
+| Payway para WooCommerce | Testado com os ambientes de teste reais da Payway e da ClearSale, em uma e duas etapas |
+| Payway, plugin oficial | Testado apenas com um gateway que a imita |
 | Fiserv | Testado com seu plugin real 2.1 e o sandbox da ClearSale. A página de pagamento e as respostas da Fiserv foram simuladas |
 | Mobbex | Testado com seu plugin real 6.0.1 e o sandbox da ClearSale: página da Mobbex, dois cartões e formulário na loja. As respostas da Mobbex foram simuladas conforme sua documentação |
 | Produção | Não testado |
@@ -210,7 +211,7 @@ O sandbox revelou um erro da versão 0.1.0, já corrigido: a ClearSale rejeita c
 
 - **Gateways:** só a Payway, a Fiserv e a Mobbex têm um adaptador próprio. Os demais podem enviar menos dados de cartão até que o seu seja adicionado. A Getnet está [excluída](#getnet-não-é-viável-para-a-clearsale).
 - **Migração:** a configuração e as análises em andamento não são importadas. Convém resolver as pendências antes da troca.
-- **Página de pagamento em blocos:** os pedidos são enviados, mas sem os dados de cartão da Payway. O plugin da Fiserv usa a página clássica. Com a Mobbex, chegam completos.
+- **Página de pagamento em blocos:** os pedidos são enviados, mas sem os dados de cartão do plugin oficial da Payway. O plugin da Fiserv usa a página clássica. Com a Mobbex e com o Payway para WooCommerce, chegam completos.
 - **Idioma:** a tela e as notas estão apenas em espanhol. Os textos estão preparados para tradução.
 - **Titularidade:** é preciso definir nome, marca, suporte e manutenção.
 
@@ -261,6 +262,23 @@ Mais detalhes, em espanhol: [API da ClearSale](api-clearsale.md) e [requisitos e
 | Titular | Sim | Só se a Fiserv informar um nome diferente do de cobrança | Sim |
 | Documento | DNI do titular | Não é solicitado: é preciso configurar "Campo del documento" | DNI do titular |
 | Parcelas | Sim | Sim | Sim |
+
+### Payway para WooCommerce
+
+[Payway para WooCommerce](https://github.com/Pablovildo/payway-woocommerce) é um plugin independente, feito para trabalhar com este. É a opção recomendada para cobrar com a Payway:
+
+- Informa BIN, últimos 4 dígitos, titular, DNI, validade, bandeira, parcelas, cupom e ID do pagamento. Quase todos são confirmados com a Payway depois da cobrança.
+- Funciona com a página de pagamento clássica, a de blocos e HPOS.
+- Em lojas de duas etapas, cobra quando a ClearSale aprova e anula quando reprova.
+- O número e o código do cartão não passam pela loja.
+
+Configuração:
+
+1. Em "Medios de pago a analizar" (Meios de pagamento a analisar), escolha **Payway (pwfw)**. **Ao atualizar de uma versão anterior, ele não é adicionado sozinho.**
+2. Se a loja opera em duas etapas, adicione **En espera** (Aguardando) em "Estados que inician el análisis" (Status que iniciam a análise).
+3. Desative o modo passivo quando quiser que a decisão cobre ou anule.
+
+Não precisa de um adaptador neste plugin: usa os filtros públicos dele. A coluna "Payway" da tabela anterior se refere ao plugin oficial.
 
 ### Caso de uso: Fiserv
 

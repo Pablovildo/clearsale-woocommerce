@@ -11,6 +11,7 @@ Objetivo: que ClearSale reciba datos completos y correctos, porque de ellos depe
 | Tema | Decisión |
 |---|---|
 | Momento del análisis | Después del pago: el plugin de Payway cobra y confirma en el mismo paso |
+| Payway para WooCommerce | [Plugin propio](https://github.com/Pablovildo/payway-woocommerce), ID `pwfw`. Entrega los datos con los filtros públicos, sin adaptador. En dos pasos cobra después de la decisión |
 | Datos de tarjeta de Fiserv | Se leen de la confirmación del pago. Vale más la notificación directa que el regreso por el navegador |
 | Getnet Argentina | Excluida: cobra en su propia página y su API no documenta datos de la tarjeta. Revisar si Getnet empieza a informarlos |
 | Datos de tarjeta de Mobbex | Se leen del metadato `mobbex_webhook`, que guarda su plugin después de validar la notificación. No se copian ni se borran |
@@ -33,11 +34,12 @@ Objetivo: que ClearSale reciba datos completos y correctos, porque de ellos depe
 
 - [x] Envío, consulta y fingerprint con el sandbox de ClearSale.
 - [ ] Webhook enviado por ClearSale a un staging público.
-- [ ] Prueba con el plugin real de Payway en modo de prueba, con y sin 3DS.
+- [x] Cobro con Payway para WooCommerce en los ambientes de prueba de Payway y ClearSale.
+- [ ] Prueba con el plugin oficial de Payway en modo de prueba, con y sin 3DS.
 - [x] Plugin real de Fiserv 2.1 con respuestas simuladas.
 - [ ] Cobro en el ambiente de pruebas de Fiserv, con y sin 3DS.
 - [x] Plugin real de Mobbex 6.0.1 con respuestas simuladas.
 - [ ] Cobro en el modo de prueba de Mobbex.
 - [ ] Reembolso opcional al rechazar.
 - [ ] Informar a ClearSale cancelaciones y contracargos (`updatestatus`).
-- [ ] Soporte del checkout de bloques para los datos de tarjeta: el plugin de Payway usa el checkout clásico.
+- [ ] Soporte del checkout de bloques para los datos de tarjeta: el plugin oficial de Payway usa el checkout clásico.

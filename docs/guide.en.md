@@ -2,7 +2,7 @@
 
 [Español](guia.es.md) · **English** · [Português](guia.pt-BR.md)
 
-Documented version: 0.6.0. Last updated: December 30, 2026.
+Documented version: 0.7.0. Last updated: December 30, 2026.
 
 ## 1. Summary
 
@@ -32,7 +32,7 @@ The plugin was written from scratch, without reusing code from other ClearSale p
 5. **ClearSale decides.** The answer arrives by webhook. As a backup, the plugin checks at 5, 15, 30 and 60 minutes, and then every hour for about seven days.
 6. **The plugin applies the decision.** It changes the order status and adds a note.
 
-The analysis happens **after the charge**, because Payway, Fiserv and Mobbex, in their usual configuration, charge and confirm in a single step.
+The analysis happens **after the charge**, because Payway, Fiserv and Mobbex, in their usual configuration, charge and confirm in a single step. The exception is [Payway para WooCommerce](#payway-para-woocommerce) with a two-step merchant: there the analysis happens **before** the charge.
 
 ### Result for each ClearSale answer
 
@@ -61,7 +61,7 @@ The analysis happens **after the charge**, because Payway, Fiserv and Mobbex, in
 - `ApiKey`, `ClientID` and `ClientSecret` from ClearSale.
 - A public site with HTTPS, to receive the webhook.
 - A working WP-Cron. In production, running it from a server cron job is recommended.
-- For Payway and Fiserv card data, the classic checkout page with `[woocommerce_checkout]`. Mobbex works with both the classic and the block-based page.
+- For Payway and Fiserv card data, the classic checkout page with `[woocommerce_checkout]`. Mobbex and Payway para WooCommerce work with both the classic and the block-based page.
 
 ## 5. Installation
 
@@ -85,7 +85,7 @@ The plugin's own screen is only in Spanish, so the table shows each label with i
 | ApiKey, ClientID, ClientSecret | ClearSale credentials | Empty |
 | APP_ID del fingerprint (Fingerprint APP_ID) | Identifier used by the scripts | First 10 characters of the ClientID |
 | Región de análisis (Analysis region) | `USA` or `BRA`. The account used for the Argentina tests works with `USA` | `USA` |
-| Medios de pago a analizar (Payment methods to analyze) | Gateways whose orders are sent | Payway, Fiserv and Mobbex |
+| Medios de pago a analizar (Payment methods to analyze) | Gateways whose orders are sent | Payway para WooCommerce, Payway, Fiserv and Mobbex |
 | Medios que cobran con tarjeta (Methods that charge cards) | Gateways reported as card payments even if they do not store card data | None |
 | Estados que inician el análisis (Statuses that start the analysis) | When the order is sent | Processing and Completed |
 | Modo pasivo (Passive mode) | Records without changing orders. Orders already on hold are still released or rejected | Yes |
@@ -180,7 +180,8 @@ Tests were run on December 30, 2026 with WordPress 7.2 and WooCommerce 11.4.2.
 | Retries, duplicates and manual changes | Tested with simulated responses |
 | Classic order storage and HPOS | Tested |
 | Webhook | Tested only with our own calls |
-| Payway | Tested only with a gateway that imitates it |
+| Payway para WooCommerce | Tested with the real Payway and ClearSale test environments, in one and two steps |
+| Payway, official plugin | Tested only with a gateway that imitates it |
 | Fiserv | Tested with its real 2.1 plugin and the ClearSale sandbox. The Fiserv payment page and responses were simulated |
 | Mobbex | Tested with its real 6.0.1 plugin and the ClearSale sandbox: Mobbex page, two cards and in-store form. The Mobbex responses were simulated according to its documentation |
 | Production | Not tested |
@@ -210,7 +211,7 @@ The sandbox revealed an error in version 0.1.0, now fixed: ClearSale rejects cus
 
 - **Gateways:** only Payway, Fiserv and Mobbex have their own adapter. The others may send less card data until their own is added. Getnet is [excluded](#getnet-is-not-viable-for-clearsale).
 - **Migration:** settings and analyses in progress are not imported. Resolve pending orders before switching.
-- **Block-based checkout:** orders are sent, but without the Payway card data. The Fiserv plugin uses the classic page. With Mobbex, the data arrives complete.
+- **Block-based checkout:** orders are sent, but without the card data of the official Payway plugin. The Fiserv plugin uses the classic page. With Mobbex and Payway para WooCommerce, the data arrives complete.
 - **Language:** the screen and notes are only in Spanish. The texts are ready to be translated.
 - **Ownership:** the name, brand, support and maintenance must be defined.
 
@@ -261,6 +262,23 @@ More details, in Spanish: [ClearSale API](api-clearsale.md) and [requirements an
 | Cardholder | Yes | Only if Fiserv reports a name different from the billing name | Yes |
 | ID document | Cardholder's DNI | Not requested: "Campo del documento" must be configured | Cardholder's DNI |
 | Installments | Yes | Yes | Yes |
+
+### Payway para WooCommerce
+
+[Payway para WooCommerce](https://github.com/Pablovildo/payway-woocommerce) is an independent plugin, made to work with this one. It is the recommended option to take payments with Payway:
+
+- It reports BIN, last 4 digits, cardholder, DNI, expiration date, brand, installments, ticket and payment ID. Almost all of them are confirmed with Payway after the payment.
+- It works with the classic checkout, the block-based checkout and HPOS.
+- With two-step merchants, it charges when ClearSale approves and voids when it rejects.
+- The card number and code do not go through the store.
+
+Configuration:
+
+1. In "Medios de pago a analizar" (Payment methods to analyze), choose **Payway (pwfw)**. **It is not added automatically when updating from an earlier version.**
+2. If you are a two-step merchant, add **En espera** (On hold) in "Estados que inician el análisis" (Statuses that start the analysis).
+3. Turn off passive mode when you want the decision to charge or void.
+
+It needs no adapter in this plugin: it uses its public filters. The "Payway" column in the table above refers to the official plugin.
 
 ### Use case: Fiserv
 
