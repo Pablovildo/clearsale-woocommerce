@@ -4,13 +4,15 @@ Objetivo: que ClearSale reciba datos completos y correctos, porque de ellos depe
 
 ## Contexto
 
-- País: Argentina. `AnalysisLocation`: `USA`. Pasarela: Payway (ex Decidir), ID `payway_gateway`.
+- País: Argentina. `AnalysisLocation`: `USA`. Pasarelas: Payway (ex Decidir), ID `payway_gateway`, y Fiserv (ex First Data), ID `spyr_firstdata_gateway`.
 
 ## Decisiones tomadas
 
 | Tema | Decisión |
 |---|---|
 | Momento del análisis | Después del pago: el plugin de Payway cobra y confirma en el mismo paso |
+| Datos de tarjeta de Fiserv | Se leen de la confirmación del pago. Vale más la notificación directa que el regreso por el navegador |
+| Titular con Fiserv | Se omite si es igual al nombre de facturación, porque el plugin de Fiserv lo envía así |
 | Pedido rechazado | Queda en un estado propio, sin reembolso automático |
 | ClearSale no responde | El pedido queda retenido y se reintenta durante unas 22 horas |
 | Datos faltantes | Los opcionales se omiten. Provincia `XX` y código postal `00000000` solo si faltan, porque son obligatorios |
@@ -28,6 +30,8 @@ Objetivo: que ClearSale reciba datos completos y correctos, porque de ellos depe
 - [x] Envío, consulta y fingerprint con el sandbox de ClearSale.
 - [ ] Webhook enviado por ClearSale a un staging público.
 - [ ] Prueba con el plugin real de Payway en modo de prueba, con y sin 3DS.
+- [x] Plugin real de Fiserv 2.1 con respuestas simuladas.
+- [ ] Cobro en el ambiente de pruebas de Fiserv, con y sin 3DS.
 - [ ] Reembolso opcional al rechazar.
 - [ ] Informar a ClearSale cancelaciones y contracargos (`updatestatus`).
 - [ ] Soporte del checkout de bloques para los datos de tarjeta: el plugin de Payway usa el checkout clásico.

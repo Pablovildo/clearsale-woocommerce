@@ -76,7 +76,7 @@ function settings( array $changes = array() ) {
 			'client_id'        => 'CLIENTE1234567',
 			'client_secret'    => 'SECRETO-CLIENTE',
 			'location'         => 'USA',
-			'methods'          => array( 'payway_gateway' ),
+			'methods'          => array( 'payway_gateway', 'spyr_firstdata_gateway' ),
 			'card_methods'     => '',
 			'send_statuses'    => array( 'processing', 'completed' ),
 			'passive'          => 'no',
@@ -89,7 +89,7 @@ function settings( array $changes = array() ) {
 }
 
 /** Pedido como lo crea el checkout clásico con Payway. */
-function checkout( $method = 'payway_gateway', $cookie = '0b6f1a52-8c1e-4d2a-9f00-1234567890ab' ) {
+function checkout( $method = 'payway_gateway', $cookie = '0b6f1a52-8c1e-4d2a-9f00-1234567890ab', $pay = true ) {
 	static $product;
 	if ( ! $product ) {
 		$product = new WC_Product_Simple();
@@ -111,7 +111,8 @@ function checkout( $method = 'payway_gateway', $cookie = '0b6f1a52-8c1e-4d2a-9f0
 		'payway_gateway_cc_exp_month'   => '8',
 		'payway_gateway_cc_exp_year'    => '30',
 	);
-	$order = new WC_Order();
+	$_POST += $GLOBALS['extra_post'] ?? array();
+	$order  = new WC_Order();
 	$order->set_created_via( 'checkout' );
 	$order->add_product( $product, 3, array( 'subtotal' => 300, 'total' => 270 ) );
 	$shipping = new WC_Order_Item_Shipping();
@@ -138,6 +139,9 @@ function checkout( $method = 'payway_gateway', $cookie = '0b6f1a52-8c1e-4d2a-9f0
 	do_action( 'woocommerce_checkout_create_order', $order, array() );
 	$order->save();
 	$_POST = array();
+	if ( ! $pay ) {
+		return $order->get_id();
+	}
 
 	// Igual que Payway: primero marca el pago y después guarda la respuesta.
 	$order->payment_complete( '998877' );
@@ -148,6 +152,36 @@ function checkout( $method = 'payway_gateway', $cookie = '0b6f1a52-8c1e-4d2a-9f0
 	);
 	update_post_meta( $order->get_id(), '_payway_promotion_applied', array( 'fee_period' => '3', 'fee_to_send' => '13' ) );
 	return $order->get_id();
+}
+/** Confirmación de Fiserv: 'fdnotify' (entre servidores) o 'fdsuccess' (navegador). */
+function fiserv( $id, $via, array $changes = array() ) {
+	$_POST = $changes + array(
+		'oid'              => (string) $id,
+		'approval_code'    => 'Y:123456:0012345678:PPX:0012',
+		'ipgTransactionId' => '84120276797',
+		'ccbin'            => '542606',
+		'cardnumber'       => '(MASTERCARD) ... 4979',
+		'ccbrand'          => 'MASTERCARD',
+		'expmonth'         => '12',
+		'expyear'          => '2029',
+		'bname'            => 'Ana Paz',
+		'refnumber'        => '556677',
+	);
+	$pay = static function () use ( $id ) {
+		( new WC_Order( $id ) )->payment_complete( '84120276797' );
+	};
+	remove_all_actions( 'woocommerce_api_' . $via );
+	add_action( 'woocommerce_api_' . $via, $pay );
+	do_action( 'woocommerce_api_' . $via );
+	$_POST = array();
+}
+/** Datos de tarjeta del último envío. */
+function sent_card( $requests ) {
+	$all  = array_values( array_filter( $requests, static fn( $r ) => 'order/send' === $r[0] ) );
+	$card = end( $all )[1]['Orders'][0]['Payments'][0];
+	unset( $card['Date'], $card['Amount'] );
+	ksort( $card );
+	return $card;
 }
 function run( $hook, $id ) {
 	$actions = as_get_scheduled_actions( array( 'hook' => $hook, 'status' => 'pending', 'group' => 'csfw', 'per_page' => -1 ) );
@@ -271,6 +305,53 @@ check( 'cancelado: borra titular y DNI', meta( $id, '_csfw_payway_card' ), '' );
 $before = sends( $requests );
 run( 'csfw_submit_order', $id );
 check( 'cancelado: no se envía', sends( $requests ), $before );
+
+echo "Fiserv\n";
+$fiserv = 'spyr_firstdata_gateway';
+$sid    = '0b6f1a52-8c1e-4d2a-9f00-1234567890ab';
+update_option( 'woocommerce_multiple_paymet_gateway', array( array( 'multipayment_id' => 1, 'multipayment_count' => '3' ), array( 'multipayment_id' => 2, 'multipayment_count' => '6' ) ) );
+$extra_post = array( '_fullpaymet' => 'multiplepayment', '_multiplepayment' => '2', $fiserv . '-card-number' => '5426064000424979', $fiserv . '-card-cvc' => '987' );
+$full       = array( 'CardBin' => '542606', 'CardEndNumber' => '4979', 'CardExpirationDate' => '12/2029', 'CardType' => 2, 'Nsu' => '556677', 'QtyInstallments' => 6, 'Type' => 1 );
+
+$id = checkout( $fiserv, $sid, false );
+fiserv( $id, 'fdnotify' );
+check( 'no guarda el número de tarjeta ni el CVV', (bool) preg_match( '/5426064000424979|"987"/', wp_json_encode( wc_get_order( $id )->get_meta_data() ) ), false );
+check( 'se encola al confirmar', meta( $id, '_csfw_state' ), 'queued' );
+fiserv( $id, 'fdsuccess', array( 'ccbin' => '411111', 'bname' => 'OTRO' ) );
+run( 'csfw_submit_order', $id );
+check( 'datos de la tarjeta; el navegador no pisa la notificación', sent_card( $requests ), $full );
+check( 'borra los datos después de enviar', meta( $id, '_csfw_fiserv_card' ), '' );
+fiserv( $id, 'fdnotify' );
+check( 'una confirmación tardía no los vuelve a guardar', array( meta( $id, '_csfw_fiserv_card' ), meta( $id, '_csfw_state' ) ), array( '', 'sent' ) );
+
+$id = checkout( $fiserv, $sid, false );
+fiserv( $id, 'fdsuccess', array( 'ccbin' => '411111' ) );
+fiserv( $id, 'fdnotify', array( 'bname' => 'LUIS GOMEZ', 'number_of_installments' => '12', 'ccbrand' => 'MC' ) );
+run( 'csfw_submit_order', $id );
+check( 'la notificación corrige al navegador; titular y cuotas informados', sent_card( $requests ), array( 'CardBin' => '542606', 'CardEndNumber' => '4979', 'CardExpirationDate' => '12/2029', 'CardHolderName' => 'LUIS GOMEZ', 'CardType' => 2, 'Nsu' => '556677', 'QtyInstallments' => 12, 'Type' => 1 ) );
+
+$extra_post = array( '_fullpaymet' => 'fullpayment' );
+$id         = checkout( $fiserv, $sid, false );
+fiserv( $id, 'fdsuccess' );
+run( 'csfw_submit_order', $id );
+check( 'solo navegador y un pago', sent_card( $requests ), array_merge( $full, array( 'QtyInstallments' => 1 ) ) );
+
+$extra_post = array();
+$id         = checkout( $fiserv, $sid, false );
+fiserv( $id, 'fdnotify', array( 'ccbin' => '', 'cardnumber' => '', 'ccbrand' => 'N/A', 'expmonth' => '', 'expyear' => '' ) );
+run( 'csfw_submit_order', $id );
+check( 'medio local sin tarjeta', sent_card( $requests ), array( 'Type' => 14 ) );
+
+$id = checkout( $fiserv, $sid, false );
+fiserv( $id, 'fdnotify', array( 'oid' => '1' ) );
+check( 'ignora datos de otro pedido', meta( $id, '_csfw_fiserv_card' ), '' );
+
+$extra_post = array( '_fullpaymet' => 'fullpayment' );
+$id         = checkout( $fiserv, $sid, false );
+wc_get_order( $id )->update_status( 'failed' );
+check( 'pago fallido: no se envía y se borran los datos', array( meta( $id, '_csfw_state' ), meta( $id, '_csfw_fiserv_card' ) ), array( '', '' ) );
+$extra_post = array();
+delete_option( 'woocommerce_multiple_paymet_gateway' );
 
 echo "Alcance\n";
 check( 'otro medio de pago no se analiza', meta( checkout( 'bacs' ), '_csfw_state' ), '' );

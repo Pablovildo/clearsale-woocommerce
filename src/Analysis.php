@@ -173,6 +173,11 @@ final class Analysis {
 		self::schedule_poll( $order_id, $attempt + 1 );
 	}
 
+	/** ClearSale ya recibió el pedido. */
+	public static function is_submitted( \WC_Order $order ) {
+		return in_array( $order->get_meta( self::META_STATE ), array( self::SENT, self::DONE ), true );
+	}
+
 	/** @throws ApiException Si la consulta falla. */
 	public static function refresh( \WC_Order $order ) {
 		$result = ( new Client() )->get( OrderMapper::reference( $order ) );

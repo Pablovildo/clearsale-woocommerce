@@ -33,6 +33,7 @@ final class Plugin {
 		Analysis::init();
 		Webhook::init();
 		Gateways\Payway::init();
+		Gateways\Fiserv::init();
 		OrderAdmin::init();
 	}
 }

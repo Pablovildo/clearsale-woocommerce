@@ -2,7 +2,7 @@
 
 **Español** · [English](guide.en.md) · [Português](guia.pt-BR.md)
 
-Versión documentada: 0.1.1. Última actualización: 30 de diciembre de 2026.
+Versión documentada: 0.2.0. Última actualización: 30 de diciembre de 2026.
 
 ## 1. Resumen
 
@@ -10,7 +10,7 @@ Este plugin conecta una tienda WooCommerce con ClearSale. Envía cada pedido pag
 
 **Estado:** listo para que un equipo técnico lo valide. **Todavía no se debe usar en producción**, porque faltan las pruebas de la [sección 9](#9-qué-está-probado-y-qué-falta).
 
-Es un proyecto independiente. No es un producto oficial de ClearSale ni de Payway.
+Es un proyecto independiente. No es un producto oficial de ClearSale, de Payway ni de Fiserv.
 
 ## 2. Por qué se hizo
 
@@ -21,18 +21,18 @@ La calidad del análisis depende de los datos que recibe ClearSale. El objetivo 
 - Totales que respetan cantidades, descuentos e impuestos.
 - Datos reales del comprador. Si falta un dato opcional, se omite; no se inventa.
 
-El plugin se escribió desde cero, sin reutilizar código de otros plugins de ClearSale. El primer caso de uso es Argentina con la pasarela Payway (antes Decidir).
+El plugin se escribió desde cero, sin reutilizar código de otros plugins de ClearSale. Los casos de uso actuales son de Argentina: las pasarelas [Payway y Fiserv](#12-pasarelas-de-argentina).
 
 ## 3. Cómo funciona
 
 1. **El cliente navega.** El plugin carga los scripts de ClearSale y crea un identificador de sesión en la cookie `csfw_sid`.
-2. **El cliente paga.** El plugin guarda la sesión en el pedido y, si paga con Payway, los datos permitidos de la tarjeta.
+2. **El cliente paga.** El plugin guarda la sesión en el pedido y, si paga con Payway o Fiserv, los datos permitidos de la tarjeta. Con Fiserv, la mayoría llega al confirmarse el pago.
 3. **El pago se confirma.** El pedido pasa a "Procesando" o "Completado" y se programa el envío para 30 segundos después. Esa pausa permite que la pasarela termine de guardar sus datos.
 4. **El pedido se envía.** Fuera del modo pasivo, queda en el estado "En análisis de fraude".
 5. **ClearSale decide.** La respuesta llega por webhook. Como respaldo, el plugin consulta a los 5, 10, 15 y 30 minutos, y luego cada hora durante unos siete días.
 6. **El plugin aplica la decisión.** Cambia el estado del pedido y agrega una nota.
 
-El análisis ocurre **después del cobro**, porque Payway cobra y confirma en un solo paso.
+El análisis ocurre **después del cobro**, porque los plugins de Payway y Fiserv cobran y confirman en un solo paso.
 
 ### Resultado según la respuesta de ClearSale
 
@@ -58,7 +58,7 @@ El análisis ocurre **después del cobro**, porque Payway cobra y confirma en un
 - `ApiKey`, `ClientID` y `ClientSecret` de ClearSale.
 - Un sitio público con HTTPS, para recibir el webhook.
 - WP-Cron en funcionamiento. En producción conviene ejecutarlo con un cron del servidor.
-- Para los datos de tarjeta de Payway, la página de pago clásica con `[woocommerce_checkout]`.
+- Para los datos de tarjeta de Payway y Fiserv, la página de pago clásica con `[woocommerce_checkout]`.
 
 ## 5. Instalación
 
@@ -80,12 +80,12 @@ Para generar el ZIP desde el repositorio, ejecuta `bin/build.sh`. El archivo que
 | ApiKey, ClientID, ClientSecret | Credenciales de ClearSale | Vacío |
 | APP_ID del fingerprint | Identificador que usan los scripts | Primeros 10 caracteres del ClientID |
 | Región de análisis | `USA` o `BRA`. La cuenta usada en las pruebas de Argentina funciona con `USA` | `USA` |
-| Medios de pago a analizar | Pasarelas cuyos pedidos se envían | Payway |
+| Medios de pago a analizar | Pasarelas cuyos pedidos se envían | Payway y Fiserv |
 | Medios que cobran con tarjeta | Pasarelas que se informan como tarjeta aunque no guarden sus datos | Ninguno |
 | Estados que inician el análisis | Cuándo se envía el pedido | Procesando y Completado |
 | Modo pasivo | Registra sin cambiar pedidos | Sí |
 | Estado: en análisis, aprobado, rechazado | Estados que aplica el plugin | Propios; al aprobar, el anterior |
-| Campo del documento | Metadato con el documento del comprador | Vacío; con Payway se usa el DNI del titular |
+| Campo del documento | Metadato con el documento del comprador | Vacío; con Payway se usa el DNI del titular. Conviene completarlo si se usa Fiserv |
 | Prefijo del pedido | Distingue tiendas que comparten cuenta | Vacío |
 
 Las credenciales también se pueden definir en `wp-config.php` con `CSFW_API_KEY`, `CSFW_CLIENT_ID` y `CSFW_CLIENT_SECRET`.
@@ -125,20 +125,20 @@ Si el sitio tiene contraseña de servidor o un firewall, hay que permitir la rut
 | Comprador | Nombre, correo, documento, dirección y teléfono de facturación y de envío |
 | Productos | ID, nombre, precio cobrado, cantidad y categoría |
 | Pago | Tipo, fecha, importe, pasarela y número de transacción |
-| Tarjeta (Payway) | BIN, últimos 4 dígitos, titular, vencimiento, marca, cuotas y ticket, según lo que entregue la pasarela |
+| Tarjeta (Payway y Fiserv) | BIN, últimos 4 dígitos, titular, vencimiento, marca, cuotas y ticket, según lo que entregue la pasarela |
 | Dispositivo | Identificador de sesión del fingerprint |
 
 Detalles importantes:
 
 - **Teléfonos argentinos:** se quitan los prefijos 54, 9, 0 y 15, y se separa el código de área. Los códigos de cuatro dígitos van junto con el número, porque ClearSale admite tres.
 - **Provincia y código postal:** son obligatorios para ClearSale. Si faltan, se envían `XX` y `00000000`.
-- **Cuotas:** se envía la cantidad real del plan, no el código interno de Payway.
-- **Marca de la tarjeta:** si Payway no la informa, se deduce del BIN.
+- **Cuotas:** se envía la cantidad real del plan, no el código interno de la pasarela.
+- **Marca de la tarjeta:** si la pasarela no la informa, se deduce del BIN.
 
 ### Privacidad y seguridad
 
 - El plugin nunca lee ni guarda el número completo de la tarjeta ni el CVV.
-- Los datos tomados del formulario de Payway se guardan temporalmente en el pedido. Se borran cuando ClearSale lo recibe, o si el pago falla o se cancela.
+- Los datos de tarjeta de Payway y Fiserv se guardan temporalmente en el pedido. Se borran cuando ClearSale lo recibe, o si el pago falla o se cancela.
 - La pantalla de ajustes no muestra los secretos guardados.
 - Los registros ocultan credenciales y correos.
 - La tienda debe informar en su política de privacidad que comparte datos con ClearSale.
@@ -154,7 +154,7 @@ Cada pedido analizado muestra la decisión y el puntaje, si ClearSale lo informa
 | Aparece "Sin fingerprint" | Bloqueadores, consentimiento de cookies u optimizadores de JavaScript |
 | Aparece "No se pudo analizar" | La nota del pedido indica el error. Corrígelo y usa la acción manual |
 | La decisión no llega | La URL y la clave del webhook. La consulta periódica debería traerla igual |
-| Faltan datos de tarjeta | Que se use la página de pago clásica y el plugin de Payway |
+| Faltan datos de tarjeta | Que se use la página de pago clásica y uno de los plugins de la [sección 12](#12-pasarelas-de-argentina) |
 
 **Antes de desactivar el plugin**, resuelve los pedidos en "En análisis de fraude". Al desactivarlo se cancelan los envíos y consultas pendientes, y sus estados propios dejan de estar disponibles.
 
@@ -172,6 +172,7 @@ Pruebas realizadas el 30 de diciembre de 2026 con WordPress 7.2 y WooCommerce 11
 | Almacenamiento de pedidos clásico y HPOS | Probado |
 | Webhook | Probado solo con llamadas propias |
 | Payway | Probado solo con una pasarela que lo imita |
+| Fiserv | Probado con su plugin real 2.1 y el sandbox de ClearSale. La página de pago y las respuestas de Fiserv fueron simuladas |
 | Producción | Sin probar |
 | Versiones mínimas de PHP, WordPress y WooCommerce | Sin probar |
 
@@ -182,6 +183,8 @@ El sandbox permitió detectar y corregir un error de la versión 0.1.0: ClearSal
 - [ ] ClearSale envía el webhook a un sitio público y el pedido cambia de estado.
 - [ ] Compra con el plugin real de Payway, sin 3DS.
 - [ ] Compra con el plugin real de Payway, con 3DS.
+- [ ] Compra con el ambiente de pruebas de Fiserv, con y sin 3DS.
+- [ ] Fiserv informa BIN, vencimiento, titular y cuotas en su confirmación para Argentina.
 - [ ] Compra en cuotas: ClearSale recibe la cantidad correcta.
 - [ ] Pago rechazado: no se envía y se borran los datos de la tarjeta.
 - [ ] ClearSale confirma el servidor de producción: `integration.clear.sale` o `integration.clearsale.com.br`.
@@ -192,9 +195,9 @@ El sandbox permitió detectar y corregir un error de la versión 0.1.0: ClearSal
 
 ## 10. Si va a reemplazar a otro plugin de ClearSale
 
-- **Pasarelas:** solo Payway tiene un adaptador completo. Las demás pueden enviar menos datos de tarjeta hasta que se agregue el suyo.
+- **Pasarelas:** solo Payway y Fiserv tienen un adaptador propio. Las demás pueden enviar menos datos de tarjeta hasta que se agregue el suyo.
 - **Migración:** no se importan la configuración ni los análisis en curso. Conviene resolver los pendientes antes del cambio.
-- **Página de pago de bloques:** los pedidos se envían, pero sin los datos que se toman del formulario de Payway.
+- **Página de pago de bloques:** los pedidos se envían, pero sin los datos de tarjeta de Payway. El plugin de Fiserv usa la página clásica.
 - **Idioma:** la pantalla y las notas están solo en español. Los textos están preparados para traducirse.
 - **Titularidad:** hay que definir nombre, marca, soporte y mantenimiento.
 
@@ -207,7 +210,8 @@ Orden recomendado: validar en un sitio de pruebas, activar en modo pasivo en una
 | `src/Analysis.php` | Ciclo del análisis: envío, reintentos, consultas y decisión |
 | `src/OrderMapper.php` | Convierte el pedido al formato de ClearSale |
 | `src/PaymentData.php` | Datos de pago permitidos |
-| `src/Gateways/Payway.php` | Adaptador de Payway |
+| `src/Gateways/CardGateway.php` | Base común para nuevos adaptadores |
+| `src/Gateways/Payway.php`, `src/Gateways/Fiserv.php` | Adaptadores de Payway y Fiserv |
 | `src/Client.php` | Comunicación con la API |
 | `src/Webhook.php` | Recepción de decisiones |
 | `src/Fingerprint.php`, `assets/fingerprint.js` | Scripts y sesión del dispositivo |
@@ -231,3 +235,38 @@ WP_PATH=/ruta/a/un/wordpress/de/prueba php tests/integration.php
 ```
 
 Más detalles, en español: [API de ClearSale](api-clearsale.md) y [requisitos y pendientes](requisitos.md).
+
+## 12. Pasarelas de Argentina
+
+| | Payway | Fiserv |
+|---|---|---|
+| Plugin compatible | `payway-ar/plugin-woocommerce` y su versión comunitaria | [Fiserv - WooCommerce Gateway](https://www.fiserv.com.mx/plugins/) 2.1 |
+| ID en WooCommerce | `payway_gateway` | `spyr_firstdata_gateway` |
+| Dónde paga el cliente | En la tienda | En la página de Fiserv |
+| BIN, últimos 4 dígitos, vencimiento y marca | Sí | Sí, al confirmarse el pago |
+| Titular | Sí | Solo si Fiserv informa un nombre distinto del de facturación |
+| Documento | DNI del titular | No lo pide: hay que configurar "Campo del documento" |
+| Cuotas | Sí | Sí |
+
+### Caso de uso: Fiserv
+
+1. El cliente elige Fiserv y, si la tienda las ofrece, las cuotas. El plugin guarda la cantidad de cuotas.
+2. El cliente paga en la página de Fiserv. La tienda no ve el número de la tarjeta.
+3. Fiserv confirma el pago por dos vías: una notificación directa al servidor y el regreso del cliente a la tienda.
+4. El plugin toma de esa confirmación los datos permitidos de la tarjeta. Si llegan las dos, **vale la notificación directa**, porque no pasa por el navegador del cliente.
+5. El pedido se envía a ClearSale y los datos de la tarjeta se borran de la tienda.
+
+### Configuración con Fiserv
+
+1. Instala el plugin de Fiserv. Elige **Argentina** como país y **Posnet** como revendedor.
+2. Carga el nombre de tienda y la clave compartida que entrega Fiserv.
+3. En "Authorisation Method", usa **Hosted Payment**. Así la tarjeta se escribe en la página de Fiserv y no en la tienda.
+4. Comprueba que Fiserv pueda llegar a `https://TU-DOMINIO/wc-api/fdnotify`.
+5. En los ajustes de ClearSale, agrega Fiserv a "Medios de pago a analizar". **Al actualizar desde la 0.1.1 no se agrega solo.**
+6. Si la tienda pide el DNI en el checkout, indica su metadato en "Campo del documento".
+
+Detalles:
+
+- El plugin de Fiserv envía el nombre de facturación como titular. Si vuelve igual, no se informa a ClearSale, porque no demuestra quién es el titular.
+- Los medios locales sin tarjeta se envían como "otro medio de pago".
+- El plugin global "Fiserv Checkout for WooCommerce", publicado en WordPress.org, es otro producto y no tiene adaptador. Sus pedidos se pueden enviar, pero sin datos de tarjeta.

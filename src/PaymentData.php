@@ -56,9 +56,13 @@ final class PaymentData {
 
 	public static function card_type( $brand ) {
 		$brand = preg_replace( '/[^a-z]/', '', strtolower( (string) $brand ) );
-		$map   = array(
+		if ( 'mc' === $brand ) {
+			return 2;
+		}
+		$map = array(
 			'diners'     => 1,
 			'master'     => 2,
+			'maestro'    => 2,
 			'visa'       => 3,
 			'amex'       => 5,
 			'american'   => 5,
@@ -69,6 +73,19 @@ final class PaymentData {
 			if ( false !== strpos( $brand, $needle ) ) {
 				return $code;
 			}
+		}
+		return 4;
+	}
+
+	public static function card_type_from_bin( $bin ) {
+		if ( preg_match( '/^4/', $bin ) ) {
+			return 3;
+		}
+		if ( preg_match( '/^3[47]/', $bin ) ) {
+			return 5;
+		}
+		if ( preg_match( '/^(5[1-5]|2[2-7])/', $bin ) ) {
+			return 2;
 		}
 		return 4;
 	}
