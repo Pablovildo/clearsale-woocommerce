@@ -34,6 +34,7 @@ final class Plugin {
 		Webhook::init();
 		Gateways\Payway::init();
 		Gateways\Fiserv::init();
+		Gateways\Mobbex::init();
 		OrderAdmin::init();
 	}
 }

@@ -2,7 +2,7 @@
 
 [Español](guia.es.md) · **English** · [Português](guia.pt-BR.md)
 
-Documented version: 0.4.0. Last updated: December 30, 2026.
+Documented version: 0.5.0. Last updated: December 30, 2026.
 
 ## 1. Summary
 
@@ -10,7 +10,7 @@ This plugin connects a WooCommerce store to ClearSale. It sends each paid order 
 
 **Status:** ready for a technical team to validate. **Do not use it in production yet**: the tests listed in [section 9](#9-what-has-been-tested-and-what-is-missing) are still pending.
 
-This is an independent project. It is not an official ClearSale, Payway or Fiserv product.
+This is an independent project. It is not an official ClearSale, Payway, Fiserv or Mobbex product.
 
 ## 2. Why it was built
 
@@ -21,18 +21,18 @@ The quality of the analysis depends on the data ClearSale receives. The main goa
 - Totals that reflect quantities, discounts and taxes.
 - Real buyer data. If an optional value is missing, it is left out, not made up.
 
-The plugin was written from scratch, without reusing code from other ClearSale plugins. The current use cases are for Argentina: the [Payway and Fiserv](#12-gateways-in-argentina) gateways. Getnet is [excluded](#getnet-is-not-viable-for-clearsale).
+The plugin was written from scratch, without reusing code from other ClearSale plugins. The current use cases are for Argentina: the [Payway, Fiserv and Mobbex](#12-gateways-in-argentina) gateways. Getnet is [excluded](#getnet-is-not-viable-for-clearsale).
 
 ## 3. How it works
 
 1. **The customer browses.** The plugin loads the ClearSale scripts and creates a session identifier in the `csfw_sid` cookie.
-2. **The customer pays.** The plugin saves the session in the order and, for Payway or Fiserv payments, the permitted card data. With Fiserv, most of it arrives when the payment is confirmed.
+2. **The customer pays.** The plugin saves the session in the order and, for Payway or Fiserv payments, the permitted card data. With Fiserv, most of it arrives when the payment is confirmed. With Mobbex, all of it does.
 3. **The payment is confirmed.** The order moves to "Processing" or "Completed", and sending is scheduled for 30 seconds later. This pause lets the gateway finish saving its data.
 4. **The order is sent.** Outside passive mode, it is held in the "En análisis de fraude" (Under fraud analysis) status.
 5. **ClearSale decides.** The answer arrives by webhook. As a backup, the plugin checks after 5, 10, 15 and 30 minutes, and then every hour for about seven days.
 6. **The plugin applies the decision.** It changes the order status and adds a note.
 
-The analysis happens **after the charge**, because the Payway and Fiserv plugins charge and confirm in a single step.
+The analysis happens **after the charge**, because Payway, Fiserv and Mobbex, in their usual configuration, charge and confirm in a single step.
 
 ### Result for each ClearSale answer
 
@@ -58,7 +58,7 @@ The analysis happens **after the charge**, because the Payway and Fiserv plugins
 - `ApiKey`, `ClientID` and `ClientSecret` from ClearSale.
 - A public site with HTTPS, to receive the webhook.
 - A working WP-Cron. In production, running it from a server cron job is recommended.
-- For Payway and Fiserv card data, the classic checkout page with `[woocommerce_checkout]`.
+- For Payway and Fiserv card data, the classic checkout page with `[woocommerce_checkout]`. Mobbex works with both the classic and the block-based page.
 
 ## 5. Installation
 
@@ -82,12 +82,12 @@ The plugin's own screen is only in Spanish, so the table shows each label with i
 | ApiKey, ClientID, ClientSecret | ClearSale credentials | Empty |
 | APP_ID del fingerprint (Fingerprint APP_ID) | Identifier used by the scripts | First 10 characters of the ClientID |
 | Región de análisis (Analysis region) | `USA` or `BRA`. The account used for the Argentina tests works with `USA` | `USA` |
-| Medios de pago a analizar (Payment methods to analyze) | Gateways whose orders are sent | Payway and Fiserv |
+| Medios de pago a analizar (Payment methods to analyze) | Gateways whose orders are sent | Payway, Fiserv and Mobbex |
 | Medios que cobran con tarjeta (Methods that charge cards) | Gateways reported as card payments even if they do not store card data | None |
 | Estados que inician el análisis (Statuses that start the analysis) | When the order is sent | Processing and Completed |
 | Modo pasivo (Passive mode) | Records without changing orders | Yes |
 | Estado: en análisis, aprobado, rechazado (Status: under analysis, approved, rejected) | Statuses the plugin applies | The plugin's own; on approval, the previous one |
-| Campo del documento (Document field) | Order metadata with the buyer's ID document | Empty; with Payway, the cardholder's DNI is used. Filling it in is recommended with Fiserv |
+| Campo del documento (Document field) | Order metadata with the buyer's ID document | Empty; with Payway and Mobbex, the cardholder's DNI is used. Filling it in is recommended with Fiserv |
 | Prefijo del pedido (Order prefix) | Tells apart stores that share an account | Empty |
 
 Credentials can also be defined in `wp-config.php` with `CSFW_API_KEY`, `CSFW_CLIENT_ID` and `CSFW_CLIENT_SECRET`.
@@ -127,7 +127,7 @@ If the site uses a server password or a firewall, the `/wp-json/csfw/` path must
 | Buyer | Name, email, ID document, address and phone for billing and shipping |
 | Products | ID, name, price charged, quantity and category |
 | Payment | Type, date, amount, gateway and transaction number |
-| Card (Payway and Fiserv) | BIN, last 4 digits, cardholder, expiration date, brand, installments and ticket, depending on what the gateway provides |
+| Card (Payway, Fiserv and Mobbex) | BIN, last 4 digits, cardholder, expiration date, brand, installments and ticket, depending on what the gateway provides |
 | Device | Fingerprint session identifier |
 
 Important details:
@@ -135,12 +135,14 @@ Important details:
 - **Argentine phone numbers:** the prefixes 54, 9, 0 and 15 are removed, and the area code is separated. Four-digit area codes are sent together with the number, because ClearSale accepts three digits.
 - **State and postal code:** ClearSale requires both. If they are missing, `XX` and `00000000` are sent.
 - **Installments:** the real number of installments in the plan is sent, not the gateway's internal code.
+- **Payments with several cards:** with Mobbex, each approved card is reported with its amount.
 - **Card brand:** if the gateway does not report it, it is inferred from the BIN.
 
 ### Privacy and security
 
 - The plugin never reads or stores the full card number or the CVV.
 - Payway and Fiserv card data is stored temporarily in the order. It is deleted when ClearSale receives the order, or if the payment fails or is cancelled.
+- With Mobbex, this plugin does not store card data: it reads what the Mobbex plugin leaves in the order. That data, with the masked number, stays there because it belongs to Mobbex.
 - The settings screen does not display saved secrets.
 - Logs hide credentials and email addresses.
 - The store must state in its privacy policy that it shares data with ClearSale.
@@ -175,6 +177,7 @@ Tests were run on December 30, 2026 with WordPress 7.2 and WooCommerce 11.4.2.
 | Webhook | Tested only with our own calls |
 | Payway | Tested only with a gateway that imitates it |
 | Fiserv | Tested with its real 2.1 plugin and the ClearSale sandbox. The Fiserv payment page and responses were simulated |
+| Mobbex | Tested with its real 6.0.1 plugin and the ClearSale sandbox: Mobbex page, two cards and in-store form. The Mobbex responses were simulated according to its documentation |
 | Production | Not tested |
 | Minimum PHP, WordPress and WooCommerce versions | Not tested |
 
@@ -187,6 +190,8 @@ The sandbox revealed an error in version 0.1.0, now fixed: ClearSale rejects cus
 - [ ] Purchase with the real Payway plugin, with 3DS.
 - [ ] Purchase with the Fiserv test environment, with and without 3DS.
 - [ ] Fiserv reports BIN, expiration date, cardholder and installments in its confirmation for Argentina.
+- [ ] Purchase in Mobbex test mode: ClearSale receives BIN, last 4 digits, cardholder, expiration date, installments and DNI.
+- [ ] Purchase with two cards in Mobbex, if the store uses that option.
 - [ ] Purchase in installments: ClearSale receives the correct number.
 - [ ] Declined payment: it is not sent and the card data is deleted.
 - [ ] ClearSale confirms the production server: `integration.clear.sale` or `integration.clearsale.com.br`.
@@ -197,9 +202,9 @@ The sandbox revealed an error in version 0.1.0, now fixed: ClearSale rejects cus
 
 ## 10. If it will replace another ClearSale plugin
 
-- **Gateways:** only Payway and Fiserv have their own adapter. The others may send less card data until their own is added. Getnet is [excluded](#getnet-is-not-viable-for-clearsale).
+- **Gateways:** only Payway, Fiserv and Mobbex have their own adapter. The others may send less card data until their own is added. Getnet is [excluded](#getnet-is-not-viable-for-clearsale).
 - **Migration:** settings and analyses in progress are not imported. Resolve pending orders before switching.
-- **Block-based checkout:** orders are sent, but without the Payway card data. The Fiserv plugin uses the classic page.
+- **Block-based checkout:** orders are sent, but without the Payway card data. The Fiserv plugin uses the classic page. With Mobbex, the data arrives complete.
 - **Language:** the screen and notes are only in Spanish. The texts are ready to be translated.
 - **Ownership:** the name, brand, support and maintenance must be defined.
 
@@ -213,7 +218,7 @@ Recommended order: validate on a test site, turn it on in passive mode in a real
 | `src/OrderMapper.php` | Converts the order to the ClearSale format |
 | `src/PaymentData.php` | Permitted payment data |
 | `src/Gateways/CardGateway.php` | Shared base for new adapters |
-| `src/Gateways/Payway.php`, `src/Gateways/Fiserv.php` | Payway and Fiserv adapters |
+| `src/Gateways/Payway.php`, `src/Gateways/Fiserv.php`, `src/Gateways/Mobbex.php` | Payway, Fiserv and Mobbex adapters |
 | `src/Client.php` | Communication with the API |
 | `src/Webhook.php` | Receives decisions |
 | `src/Fingerprint.php`, `assets/fingerprint.js` | Device scripts and session |
@@ -222,6 +227,7 @@ Recommended order: validate on a test site, turn it on in passive mode in a real
 | Filter | Purpose |
 |---|---|
 | `csfw_payment_data` | Add card data from another gateway |
+| `csfw_payments` | Report several payments in one order |
 | `csfw_order_data` | Adjust the order before sending it |
 | `csfw_legal_document` | Provide the buyer's ID document |
 | `csfw_should_analyze_order` | Decide which orders are analyzed |
@@ -240,15 +246,15 @@ More details, in Spanish: [ClearSale API](api-clearsale.md) and [requirements an
 
 ## 12. Gateways in Argentina
 
-| | Payway | Fiserv |
-|---|---|---|
-| Compatible plugin | `payway-ar/plugin-woocommerce` and its community version | [Fiserv - WooCommerce Gateway](https://www.fiserv.com.mx/plugins/) 2.1 |
-| ID in WooCommerce | `payway_gateway` | `spyr_firstdata_gateway` |
-| Where the customer pays | In the store | On the Fiserv page |
-| BIN, last 4 digits, expiration date and brand | Yes | Yes, when the payment is confirmed |
-| Cardholder | Yes | Only if Fiserv reports a name different from the billing name |
-| ID document | Cardholder's DNI | Not requested: "Campo del documento" must be configured |
-| Installments | Yes | Yes |
+| | Payway | Fiserv | Mobbex |
+|---|---|---|---|
+| Compatible plugin | `payway-ar/plugin-woocommerce` and its community version | [Fiserv - WooCommerce Gateway](https://www.fiserv.com.mx/plugins/) 2.1 | [Mobbex for WooCommerce](https://github.com/mobbexco/woocommerce) 6.0 |
+| ID in WooCommerce | `payway_gateway` | `spyr_firstdata_gateway` | `mobbex` and `mobbex_transparent` |
+| Where the customer pays | In the store | On the Fiserv page | On the Mobbex page or, with Transparent, in the store |
+| BIN, last 4 digits, expiration date and brand | Yes | Yes, when the payment is confirmed | Yes, when the payment is confirmed |
+| Cardholder | Yes | Only if Fiserv reports a name different from the billing name | Yes |
+| ID document | Cardholder's DNI | Not requested: "Campo del documento" must be configured | Cardholder's DNI |
+| Installments | Yes | Yes | Yes |
 
 ### Use case: Fiserv
 
@@ -272,6 +278,30 @@ Details:
 - The Fiserv plugin sends the billing name as the cardholder. If it comes back unchanged, it is not reported to ClearSale, because it does not prove who the cardholder is.
 - Local methods without a card are sent as "other payment method".
 - The global "Fiserv Checkout for WooCommerce" plugin, published on WordPress.org, is a different product and has no adapter. Its orders can be sent, but without card data.
+
+### Use case: Mobbex
+
+1. The customer chooses Mobbex and pays by card on the Mobbex page or, if the store uses Transparent, in a form in the store itself.
+2. Mobbex confirms the payment with a direct notification to the server. It includes the card with a masked number, for example `450799******0010`, the cardholder, their DNI, the expiration date and the installments.
+3. The Mobbex plugin validates the notification, saves it in the order and marks the order as paid.
+4. The ClearSale plugin reads that data and sends the order. It does not read anything the customer types in the form.
+5. If the customer paid with several cards, one payment is sent for each, with its amount. Declined cards are not sent.
+
+### Setup with Mobbex
+
+1. Check that the site uses HTTPS. Without HTTPS, the Mobbex plugin does not work.
+2. Install the ZIP from the [latest release](https://github.com/mobbexco/woocommerce/releases/latest) and enter the Mobbex API Key and Access Token.
+3. For testing, turn on Mobbex test mode and use its [test cards](https://mobbex.dev/medios-de-pago-para-pruebas).
+4. Check that Mobbex can reach `https://YOUR-DOMAIN/wp-json/mobbex/v1/webhook`. Without that notification, the order is neither confirmed nor analyzed.
+5. In the ClearSale settings, add Mobbex to "Medios de pago a analizar" (Payment methods to analyze). If the store uses Transparent, add that method too. **They are not added automatically when updating from an earlier version.**
+6. Leave "Campo del documento" (Document field) empty to use the cardholder's DNI. If you fill it in, that document takes priority.
+
+Details:
+
+- Charging on the Mobbex page is recommended. With Transparent, the card passes through the store's server, which brings greater PCI obligations.
+- Payments without a card, such as cash or bank transfer, are sent as "other payment method", with the buyer's document if Mobbex reports it.
+- With several cards, the buyer's document is sent, because there may be more than one cardholder.
+- If Mobbex repeats the notification of an approved payment, the order stays on hold until ClearSale decides.
 
 ### Getnet is not viable for ClearSale
 

@@ -97,7 +97,7 @@ class Settings extends \WC_Integration {
 				'title'       => __( 'Medios de pago a analizar', 'clearsale-woocommerce' ),
 				'type'        => 'multiselect',
 				'class'       => 'wc-enhanced-select',
-				'default'     => array( Gateways\Payway::ID, Gateways\Fiserv::ID ),
+				'default'     => array_merge( array( Gateways\Payway::ID, Gateways\Fiserv::ID ), Gateways\Mobbex::IDS ),
 				'options'     => $gateways,
 				'description' => __( 'Getnet Argentina no aparece porque no entrega los datos de tarjeta que ClearSale necesita.', 'clearsale-woocommerce' ),
 			),
@@ -146,7 +146,7 @@ class Settings extends \WC_Integration {
 			'document_meta_key' => array(
 				'title'       => __( 'Campo del documento', 'clearsale-woocommerce' ),
 				'type'        => 'text',
-				'description' => __( 'Metadato del pedido con el documento del comprador, por ejemplo _billing_dni. Con Payway es opcional: se usa el DNI del titular. Fiserv no lo pide.', 'clearsale-woocommerce' ),
+				'description' => __( 'Metadato del pedido con el documento del comprador, por ejemplo _billing_dni. Con Payway y Mobbex es opcional: se usa el DNI del titular. Fiserv no lo pide.', 'clearsale-woocommerce' ),
 			),
 			'reference_prefix'  => array(
 				'title'       => __( 'Prefijo del pedido', 'clearsale-woocommerce' ),

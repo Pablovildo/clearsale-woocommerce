@@ -4,7 +4,7 @@ Objetivo: que ClearSale reciba datos completos y correctos, porque de ellos depe
 
 ## Contexto
 
-- País: Argentina. `AnalysisLocation`: `USA`. Pasarelas: Payway (ex Decidir), ID `payway_gateway`, y Fiserv (ex First Data), ID `spyr_firstdata_gateway`.
+- País: Argentina. `AnalysisLocation`: `USA`. Pasarelas: Payway (ex Decidir), ID `payway_gateway`; Fiserv (ex First Data), ID `spyr_firstdata_gateway`; y Mobbex, ID `mobbex` y `mobbex_transparent`.
 
 ## Decisiones tomadas
 
@@ -13,6 +13,9 @@ Objetivo: que ClearSale reciba datos completos y correctos, porque de ellos depe
 | Momento del análisis | Después del pago: el plugin de Payway cobra y confirma en el mismo paso |
 | Datos de tarjeta de Fiserv | Se leen de la confirmación del pago. Vale más la notificación directa que el regreso por el navegador |
 | Getnet Argentina | Excluida: cobra en su propia página y su API no documenta datos de la tarjeta. Revisar si Getnet empieza a informarlos |
+| Datos de tarjeta de Mobbex | Se leen del metadato `mobbex_webhook`, que guarda su plugin después de validar la notificación. No se copian ni se borran |
+| Varias tarjetas con Mobbex | Un pago por cada tarjeta aprobada, con su importe. Documento del comprador |
+| Aviso repetido de Mobbex | No saca el pedido de la retención de ClearSale |
 | Titular con Fiserv | Se omite si es igual al nombre de facturación, porque el plugin de Fiserv lo envía así |
 | Pedido rechazado | Queda en un estado propio, sin reembolso automático |
 | ClearSale no responde | El pedido queda retenido y se reintenta durante unas 22 horas |
@@ -33,6 +36,8 @@ Objetivo: que ClearSale reciba datos completos y correctos, porque de ellos depe
 - [ ] Prueba con el plugin real de Payway en modo de prueba, con y sin 3DS.
 - [x] Plugin real de Fiserv 2.1 con respuestas simuladas.
 - [ ] Cobro en el ambiente de pruebas de Fiserv, con y sin 3DS.
+- [x] Plugin real de Mobbex 6.0.1 con respuestas simuladas.
+- [ ] Cobro en el modo de prueba de Mobbex.
 - [ ] Reembolso opcional al rechazar.
 - [ ] Informar a ClearSale cancelaciones y contracargos (`updatestatus`).
 - [ ] Soporte del checkout de bloques para los datos de tarjeta: el plugin de Payway usa el checkout clásico.

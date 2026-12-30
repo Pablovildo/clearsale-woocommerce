@@ -86,7 +86,7 @@ final class OrderMapper {
 			'IP'            => $order->get_customer_ip_address(),
 			'Origin'        => 'Website',
 			'Obs'           => 'WooCommerce #' . $order->get_order_number(),
-			'Payments'      => array( PaymentData::build( $order ) ),
+			'Payments'      => PaymentData::build( $order ),
 			'BillingData'   => self::person( $order, 'billing' ),
 			'ShippingData'  => self::person( $order, $order->has_shipping_address() ? 'shipping' : 'billing' ),
 			'Items'         => $items,

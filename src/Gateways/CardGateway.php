@@ -63,7 +63,7 @@ abstract class CardGateway {
 	}
 
 	/** Vencimiento en formato MM/AAAA, o cadena vacía. */
-	protected static function expiry( $month, $year ) {
+	public static function expiry( $month, $year ) {
 		$month = str_pad( substr( self::digits( $month ), 0, 2 ), 2, '0', STR_PAD_LEFT );
 		$year  = self::digits( $year );
 		$year  = 2 === strlen( $year ) ? '20' . $year : $year;

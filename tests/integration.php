@@ -76,7 +76,7 @@ function settings( array $changes = array() ) {
 			'client_id'        => 'CLIENTE1234567',
 			'client_secret'    => 'SECRETO-CLIENTE',
 			'location'         => 'USA',
-			'methods'          => array( 'payway_gateway', 'spyr_firstdata_gateway', 'getnet_gateway' ),
+			'methods'          => array( 'payway_gateway', 'spyr_firstdata_gateway', 'getnet_gateway', 'mobbex', 'mobbex_transparent' ),
 			'card_methods'     => '',
 			'send_statuses'    => array( 'processing', 'completed' ),
 			'passive'          => 'no',
@@ -352,6 +352,65 @@ wc_get_order( $id )->update_status( 'failed' );
 check( 'pago fallido: no se envía y se borran los datos', array( meta( $id, '_csfw_state' ), meta( $id, '_csfw_fiserv_card' ) ), array( '', '' ) );
 $extra_post = array();
 delete_option( 'woocommerce_multiple_paymet_gateway' );
+
+echo "Mobbex\n";
+/** Lo que guarda el plugin de Mobbex antes de confirmar el pago. */
+function mobbex( $id, array $payment, array $childs = array() ) {
+	$order = wc_get_order( $id );
+	$order->update_meta_data( 'mobbex_webhook', array( 'payment' => $payment, 'childs' => $childs, 'customer' => array( 'identification' => '20.111.222' ) ) );
+	$order->save();
+	$order->payment_complete( 'MBX1' );
+	run( 'csfw_submit_order', $id );
+}
+function last_order( $requests ) {
+	$all = array_values( array_filter( $requests, static fn( $r ) => 'order/send' === $r[0] ) );
+	return end( $all )[1]['Orders'][0];
+}
+$source = array(
+	'type'        => 'card',
+	'reference'   => 'visa.santanderrio',
+	'number'      => '46600000****4601',
+	'cardholder'  => array( 'identification' => '12123123', 'name' => 'Bruce Wayne' ),
+	'expiration'  => array( 'month' => '06', 'year' => '34' ),
+	'installment' => array( 'count' => 3 ),
+	'transaction' => array( 'retrievalReferenceNo' => '410723133668', 'ticketNo' => '9' ),
+);
+$full   = array( 'CardBin' => '466000', 'CardEndNumber' => '4601', 'CardExpirationDate' => '06/2034', 'CardHolderName' => 'Bruce Wayne', 'CardType' => 3, 'Nsu' => '410723133668', 'QtyInstallments' => 3, 'Type' => 1 );
+foreach ( array( 'mobbex', 'mobbex_transparent' ) as $method ) {
+	$id = checkout( $method, $sid, false );
+	mobbex( $id, array( 'source' => $source ) );
+	check( "tarjeta completa ($method)", sent_card( $requests ), $full );
+	check( 'DNI del titular', last_order( $requests )['BillingData']['LegalDocument'], '12123123' );
+}
+
+$second = array( 'number' => '603522******0000', 'reference' => 'cabal', 'installment' => array( 'count' => 1 ), 'transaction' => array( 'ticketNo' => '77' ) ) + $source;
+$id     = checkout( 'mobbex', $sid, false );
+mobbex(
+	$id,
+	array( 'source' => array( 'type' => 'card', 'number' => '', 'reference' => 'multicard', 'cardholder' => array() ) ),
+	array(
+		array( 'payment' => array( 'total' => 200, 'status' => array( 'code' => '200' ), 'source' => $source ) ),
+		array( 'payment' => array( 'total' => 80, 'status' => array( 'code' => '400' ), 'source' => $source ) ),
+		array( 'payment' => array( 'total' => 80, 'status' => array( 'code' => '200' ), 'source' => $second ) ),
+	)
+);
+$cards = array_map( static fn( $p ) => array( $p['Amount'], $p['CardBin'], $p['CardType'], $p['QtyInstallments'], $p['Nsu'] ), last_order( $requests )['Payments'] );
+check( 'dos tarjetas, sin la rechazada', $cards, array( array( 200, '466000', 3, 3, '410723133668' ), array( 80, '603522', 4, 1, '77' ) ) );
+check( 'varias tarjetas: DNI del comprador', last_order( $requests )['BillingData']['LegalDocument'], '20111222' );
+
+$id = checkout( 'mobbex', $sid, false );
+mobbex( $id, array( 'source' => array( 'type' => 'cash', 'reference' => 'arg.rapipago' ) ) );
+check( 'efectivo sin tarjeta', sent_card( $requests ), array( 'Type' => 14 ) );
+
+$order = wc_get_order( checkout( 'mobbex', $sid ) );
+$order->update_meta_data( '_csfw_managed_status', 'csfw-review' );
+$order->set_status( 'csfw-review' );
+$order->save();
+$_GET['mobbex_order_id'] = $order->get_id();
+apply_filters( 'mobbex_order_webhook', array() );
+check( 'aviso repetido: el pedido retenido cuenta como pagado', $order->is_paid() );
+remove_all_filters( 'woocommerce_order_is_paid_statuses' );
+unset( $_GET['mobbex_order_id'] );
 
 echo "Alcance\n";
 check( 'otro medio de pago no se analiza', meta( checkout( 'bacs' ), '_csfw_state' ), '' );

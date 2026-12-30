@@ -23,6 +23,7 @@ final class PaymentData {
 		'ppcp-gateway' => 13,
 	);
 
+	/** Pagos del pedido. Casi siempre es uno. */
 	public static function build( \WC_Order $order ) {
 		$method = $order->get_payment_method();
 		$paid   = $order->get_date_paid();
@@ -51,7 +52,15 @@ final class PaymentData {
 		 * @param array     $data  Datos del pago.
 		 * @param \WC_Order $order Pedido.
 		 */
-		return self::clean( (array) apply_filters( 'csfw_payment_data', $data, $order ) );
+		$data = (array) apply_filters( 'csfw_payment_data', $data, $order );
+
+		/**
+		 * Permite informar varios pagos, por ejemplo con dos tarjetas.
+		 *
+		 * @param array     $payments Lista de pagos.
+		 * @param \WC_Order $order    Pedido.
+		 */
+		return array_map( array( __CLASS__, 'clean' ), array_values( (array) apply_filters( 'csfw_payments', array( $data ), $order ) ) );
 	}
 
 	public static function card_type( $brand ) {

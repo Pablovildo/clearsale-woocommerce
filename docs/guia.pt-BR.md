@@ -2,7 +2,7 @@
 
 [Español](guia.es.md) · [English](guide.en.md) · **Português**
 
-Versão documentada: 0.4.0. Última atualização: 30 de dezembro de 2026.
+Versão documentada: 0.5.0. Última atualização: 30 de dezembro de 2026.
 
 ## 1. Resumo
 
@@ -10,7 +10,7 @@ Este plugin conecta uma loja WooCommerce à ClearSale. Ele envia cada pedido pag
 
 **Status:** pronto para validação por uma equipe técnica. **Ainda não deve ser usado em produção**, porque faltam os testes da [seção 9](#9-o-que-foi-testado-e-o-que-falta).
 
-É um projeto independente. Não é um produto oficial da ClearSale, da Payway nem da Fiserv.
+É um projeto independente. Não é um produto oficial da ClearSale, da Payway, da Fiserv nem da Mobbex.
 
 ## 2. Por que foi criado
 
@@ -21,18 +21,18 @@ A qualidade da análise depende dos dados que a ClearSale recebe. O objetivo pri
 - Totais que respeitam quantidades, descontos e impostos.
 - Dados reais do comprador. Se falta um dado opcional, ele é omitido, não inventado.
 
-O plugin foi escrito do zero, sem reutilizar código de outros plugins da ClearSale. Os casos de uso atuais são da Argentina: os gateways [Payway e Fiserv](#12-gateways-da-argentina). A Getnet está [excluída](#getnet-não-é-viável-para-a-clearsale).
+O plugin foi escrito do zero, sem reutilizar código de outros plugins da ClearSale. Os casos de uso atuais são da Argentina: os gateways [Payway, Fiserv e Mobbex](#12-gateways-da-argentina). A Getnet está [excluída](#getnet-não-é-viável-para-a-clearsale).
 
 ## 3. Como funciona
 
 1. **O cliente navega.** O plugin carrega os scripts da ClearSale e cria um identificador de sessão no cookie `csfw_sid`.
-2. **O cliente paga.** O plugin salva a sessão no pedido e, se o pagamento é com Payway ou Fiserv, os dados permitidos do cartão. Com a Fiserv, a maioria chega na confirmação do pagamento.
+2. **O cliente paga.** O plugin salva a sessão no pedido e, se o pagamento é com Payway ou Fiserv, os dados permitidos do cartão. Com a Fiserv, a maioria chega na confirmação do pagamento. Com a Mobbex, todos.
 3. **O pagamento é confirmado.** O pedido passa para "Processando" ou "Concluído" e o envio é agendado para 30 segundos depois. Essa pausa permite que o gateway termine de salvar os dados.
 4. **O pedido é enviado.** Fora do modo passivo, ele fica no status "En análisis de fraude" (Em análise de fraude).
 5. **A ClearSale decide.** A resposta chega por webhook. Como reserva, o plugin consulta após 5, 10, 15 e 30 minutos e, depois, a cada hora por cerca de sete dias.
 6. **O plugin aplica a decisão.** Ele muda o status do pedido e adiciona uma nota.
 
-A análise ocorre **depois da cobrança**, porque os plugins da Payway e da Fiserv cobram e confirmam em uma única etapa.
+A análise ocorre **depois da cobrança**, porque Payway, Fiserv e Mobbex, em sua configuração habitual, cobram e confirmam em uma única etapa.
 
 ### Resultado conforme a resposta da ClearSale
 
@@ -58,7 +58,7 @@ A análise ocorre **depois da cobrança**, porque os plugins da Payway e da Fise
 - `ApiKey`, `ClientID` e `ClientSecret` da ClearSale.
 - Um site público com HTTPS, para receber o webhook.
 - WP-Cron em funcionamento. Em produção, convém executá-lo com um cron do servidor.
-- Para os dados de cartão da Payway e da Fiserv, a página de pagamento clássica com `[woocommerce_checkout]`.
+- Para os dados de cartão da Payway e da Fiserv, a página de pagamento clássica com `[woocommerce_checkout]`. A Mobbex funciona com a clássica e com a de blocos.
 
 ## 5. Instalação
 
@@ -82,12 +82,12 @@ A tela do plugin está apenas em espanhol. Por isso, a tabela mostra cada rótul
 | ApiKey, ClientID, ClientSecret | Credenciais da ClearSale | Vazio |
 | APP_ID del fingerprint (APP_ID do fingerprint) | Identificador usado pelos scripts | Primeiros 10 caracteres do ClientID |
 | Región de análisis (Região de análise) | `USA` ou `BRA`. A conta usada nos testes da Argentina funciona com `USA` | `USA` |
-| Medios de pago a analizar (Meios de pagamento a analisar) | Gateways cujos pedidos são enviados | Payway e Fiserv |
+| Medios de pago a analizar (Meios de pagamento a analisar) | Gateways cujos pedidos são enviados | Payway, Fiserv e Mobbex |
 | Medios que cobran con tarjeta (Meios que cobram com cartão) | Gateways informados como cartão mesmo que não salvem os dados | Nenhum |
 | Estados que inician el análisis (Status que iniciam a análise) | Quando o pedido é enviado | Processando e Concluído |
 | Modo pasivo (Modo passivo) | Registra sem alterar pedidos | Sim |
 | Estado: en análisis, aprobado, rechazado (Status: em análise, aprovado, reprovado) | Status aplicados pelo plugin | Próprios; ao aprovar, o anterior |
-| Campo del documento (Campo do documento) | Metadado com o documento do comprador | Vazio; com Payway, usa-se o DNI do titular. Convém preenchê-lo com a Fiserv |
+| Campo del documento (Campo do documento) | Metadado com o documento do comprador | Vazio; com Payway e Mobbex, usa-se o DNI do titular. Convém preenchê-lo com a Fiserv |
 | Prefijo del pedido (Prefixo do pedido) | Diferencia lojas que compartilham a conta | Vazio |
 
 As credenciais também podem ser definidas no `wp-config.php` com `CSFW_API_KEY`, `CSFW_CLIENT_ID` e `CSFW_CLIENT_SECRET`.
@@ -127,7 +127,7 @@ Se o site tiver senha de servidor ou firewall, é preciso liberar o caminho `/wp
 | Comprador | Nome, e-mail, documento, endereço e telefone de cobrança e de entrega |
 | Produtos | ID, nome, preço cobrado, quantidade e categoria |
 | Pagamento | Tipo, data, valor, gateway e número da transação |
-| Cartão (Payway e Fiserv) | BIN, últimos 4 dígitos, titular, validade, bandeira, parcelas e ticket, conforme o que o gateway fornecer |
+| Cartão (Payway, Fiserv e Mobbex) | BIN, últimos 4 dígitos, titular, validade, bandeira, parcelas e ticket, conforme o que o gateway fornecer |
 | Dispositivo | Identificador de sessão do fingerprint |
 
 Detalhes importantes:
@@ -135,12 +135,14 @@ Detalhes importantes:
 - **Telefones argentinos:** os prefixos 54, 9, 0 e 15 são removidos e o código de área é separado. Os códigos de quatro dígitos vão junto com o número, porque a ClearSale aceita três.
 - **Estado e código postal:** são obrigatórios para a ClearSale. Se faltarem, são enviados `XX` e `00000000`.
 - **Parcelas:** é enviada a quantidade real do plano, não o código interno do gateway.
+- **Pagamentos com vários cartões:** com a Mobbex, cada cartão aprovado é informado com seu valor.
 - **Bandeira do cartão:** se o gateway não a informar, ela é deduzida do BIN.
 
 ### Privacidade e segurança
 
 - O plugin nunca lê nem salva o número completo do cartão ou o CVV.
 - Os dados de cartão da Payway e da Fiserv são salvos temporariamente no pedido. São apagados quando a ClearSale o recebe, ou se o pagamento falha ou é cancelado.
+- Com a Mobbex, este plugin não salva dados de cartão: lê os que o plugin da Mobbex deixa no pedido. Esses dados, com o número mascarado, permanecem ali porque são da Mobbex.
 - A tela de configurações não mostra os segredos salvos.
 - Os registros ocultam credenciais e e-mails.
 - A loja deve informar em sua política de privacidade que compartilha dados com a ClearSale.
@@ -175,6 +177,7 @@ Testes realizados em 30 de dezembro de 2026 com WordPress 7.2 e WooCommerce 11.4
 | Webhook | Testado apenas com chamadas próprias |
 | Payway | Testado apenas com um gateway que a imita |
 | Fiserv | Testado com seu plugin real 2.1 e o sandbox da ClearSale. A página de pagamento e as respostas da Fiserv foram simuladas |
+| Mobbex | Testado com seu plugin real 6.0.1 e o sandbox da ClearSale: página da Mobbex, dois cartões e formulário na loja. As respostas da Mobbex foram simuladas conforme sua documentação |
 | Produção | Não testado |
 | Versões mínimas de PHP, WordPress e WooCommerce | Não testado |
 
@@ -187,6 +190,8 @@ O sandbox revelou um erro da versão 0.1.0, já corrigido: a ClearSale rejeita c
 - [ ] Compra com o plugin real da Payway, com 3DS.
 - [ ] Compra com o ambiente de testes da Fiserv, com e sem 3DS.
 - [ ] A Fiserv informa BIN, validade, titular e parcelas em sua confirmação para a Argentina.
+- [ ] Compra no modo de teste da Mobbex: a ClearSale recebe BIN, últimos 4 dígitos, titular, validade, parcelas e DNI.
+- [ ] Compra com dois cartões na Mobbex, se a loja usa essa opção.
 - [ ] Compra parcelada: a ClearSale recebe a quantidade correta.
 - [ ] Pagamento recusado: não é enviado e os dados do cartão são apagados.
 - [ ] A ClearSale confirma o servidor de produção: `integration.clear.sale` ou `integration.clearsale.com.br`.
@@ -197,9 +202,9 @@ O sandbox revelou um erro da versão 0.1.0, já corrigido: a ClearSale rejeita c
 
 ## 10. Se for substituir outro plugin da ClearSale
 
-- **Gateways:** só a Payway e a Fiserv têm um adaptador próprio. Os demais podem enviar menos dados de cartão até que o seu seja adicionado. A Getnet está [excluída](#getnet-não-é-viável-para-a-clearsale).
+- **Gateways:** só a Payway, a Fiserv e a Mobbex têm um adaptador próprio. Os demais podem enviar menos dados de cartão até que o seu seja adicionado. A Getnet está [excluída](#getnet-não-é-viável-para-a-clearsale).
 - **Migração:** a configuração e as análises em andamento não são importadas. Convém resolver as pendências antes da troca.
-- **Página de pagamento em blocos:** os pedidos são enviados, mas sem os dados de cartão da Payway. O plugin da Fiserv usa a página clássica.
+- **Página de pagamento em blocos:** os pedidos são enviados, mas sem os dados de cartão da Payway. O plugin da Fiserv usa a página clássica. Com a Mobbex, chegam completos.
 - **Idioma:** a tela e as notas estão apenas em espanhol. Os textos estão preparados para tradução.
 - **Titularidade:** é preciso definir nome, marca, suporte e manutenção.
 
@@ -213,7 +218,7 @@ Ordem recomendada: validar em um site de testes, ativar em modo passivo em uma l
 | `src/OrderMapper.php` | Converte o pedido para o formato da ClearSale |
 | `src/PaymentData.php` | Dados de pagamento permitidos |
 | `src/Gateways/CardGateway.php` | Base comum para novos adaptadores |
-| `src/Gateways/Payway.php`, `src/Gateways/Fiserv.php` | Adaptadores da Payway e da Fiserv |
+| `src/Gateways/Payway.php`, `src/Gateways/Fiserv.php`, `src/Gateways/Mobbex.php` | Adaptadores da Payway, da Fiserv e da Mobbex |
 | `src/Client.php` | Comunicação com a API |
 | `src/Webhook.php` | Recebimento de decisões |
 | `src/Fingerprint.php`, `assets/fingerprint.js` | Scripts e sessão do dispositivo |
@@ -222,6 +227,7 @@ Ordem recomendada: validar em um site de testes, ativar em modo passivo em uma l
 | Filtro | Uso |
 |---|---|
 | `csfw_payment_data` | Adicionar os dados de cartão de outro gateway |
+| `csfw_payments` | Informar vários pagamentos em um pedido |
 | `csfw_order_data` | Ajustar o pedido antes do envio |
 | `csfw_legal_document` | Informar o documento do comprador |
 | `csfw_should_analyze_order` | Decidir quais pedidos são analisados |
@@ -240,15 +246,15 @@ Mais detalhes, em espanhol: [API da ClearSale](api-clearsale.md) e [requisitos e
 
 ## 12. Gateways da Argentina
 
-| | Payway | Fiserv |
-|---|---|---|
-| Plugin compatível | `payway-ar/plugin-woocommerce` e sua versão comunitária | [Fiserv - WooCommerce Gateway](https://www.fiserv.com.mx/plugins/) 2.1 |
-| ID no WooCommerce | `payway_gateway` | `spyr_firstdata_gateway` |
-| Onde o cliente paga | Na loja | Na página da Fiserv |
-| BIN, últimos 4 dígitos, validade e bandeira | Sim | Sim, na confirmação do pagamento |
-| Titular | Sim | Só se a Fiserv informar um nome diferente do de cobrança |
-| Documento | DNI do titular | Não é solicitado: é preciso configurar "Campo del documento" |
-| Parcelas | Sim | Sim |
+| | Payway | Fiserv | Mobbex |
+|---|---|---|---|
+| Plugin compatível | `payway-ar/plugin-woocommerce` e sua versão comunitária | [Fiserv - WooCommerce Gateway](https://www.fiserv.com.mx/plugins/) 2.1 | [Mobbex for WooCommerce](https://github.com/mobbexco/woocommerce) 6.0 |
+| ID no WooCommerce | `payway_gateway` | `spyr_firstdata_gateway` | `mobbex` e `mobbex_transparent` |
+| Onde o cliente paga | Na loja | Na página da Fiserv | Na página da Mobbex ou, com Transparent, na loja |
+| BIN, últimos 4 dígitos, validade e bandeira | Sim | Sim, na confirmação do pagamento | Sim, na confirmação do pagamento |
+| Titular | Sim | Só se a Fiserv informar um nome diferente do de cobrança | Sim |
+| Documento | DNI do titular | Não é solicitado: é preciso configurar "Campo del documento" | DNI do titular |
+| Parcelas | Sim | Sim | Sim |
 
 ### Caso de uso: Fiserv
 
@@ -272,6 +278,30 @@ Detalhes:
 - O plugin da Fiserv envia o nome de cobrança como titular. Se ele voltar igual, não é informado à ClearSale, porque não comprova quem é o titular.
 - Os meios locais sem cartão são enviados como "outro meio de pagamento".
 - O plugin global "Fiserv Checkout for WooCommerce", publicado no WordPress.org, é outro produto e não tem adaptador. Seus pedidos podem ser enviados, mas sem dados de cartão.
+
+### Caso de uso: Mobbex
+
+1. O cliente escolhe a Mobbex e paga com cartão na página da Mobbex ou, se a loja usa Transparent, em um formulário da própria loja.
+2. A Mobbex confirma o pagamento com uma notificação direta ao servidor. Ela inclui o cartão com o número mascarado, por exemplo `450799******0010`, o titular, seu DNI, a validade e as parcelas.
+3. O plugin da Mobbex valida a notificação, salva-a no pedido e o marca como pago.
+4. O plugin da ClearSale lê esses dados e envia o pedido. Não lê nada do que o cliente digita no formulário.
+5. Se o cliente pagou com vários cartões, é enviado um pagamento para cada um, com seu valor. Os recusados não são enviados.
+
+### Configuração com a Mobbex
+
+1. Verifique se o site usa HTTPS. Sem HTTPS, o plugin da Mobbex não funciona.
+2. Instale o ZIP da [última versão publicada](https://github.com/mobbexco/woocommerce/releases/latest) e informe a API Key e o Access Token da Mobbex.
+3. Para os testes, ative o modo de teste da Mobbex e use seus [cartões de teste](https://mobbex.dev/medios-de-pago-para-pruebas).
+4. Verifique se a Mobbex consegue acessar `https://SEU-DOMINIO/wp-json/mobbex/v1/webhook`. Sem essa notificação, o pedido não é confirmado nem analisado.
+5. Nas configurações da ClearSale, adicione a Mobbex a "Medios de pago a analizar" (Meios de pagamento a analisar). Se a loja usa Transparent, adicione também esse meio. **Ao atualizar de uma versão anterior, eles não são adicionados automaticamente.**
+6. Deixe "Campo del documento" (Campo do documento) vazio para usar o DNI do titular. Se você o preencher, esse documento tem prioridade.
+
+Detalhes:
+
+- Convém cobrar na página da Mobbex. Com Transparent, o cartão passa pelo servidor da loja, o que traz obrigações PCI maiores.
+- Os pagamentos sem cartão, como dinheiro ou transferência, são enviados como "outro meio de pagamento", com o documento do comprador se a Mobbex o informar.
+- Com vários cartões, é enviado o documento do comprador, porque pode haver mais de um titular.
+- Se a Mobbex repetir o aviso de um pagamento aprovado, o pedido continua retido até que a ClearSale decida.
 
 ### Getnet não é viável para a ClearSale
 
