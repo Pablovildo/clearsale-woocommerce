@@ -19,12 +19,32 @@ final class Fingerprint {
 	public static function init() {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue' ) );
 		add_action( 'wp_head', array( __CLASS__, 'page_meta' ) );
+		add_action( 'woocommerce_checkout_order_processed', array( __CLASS__, 'remember' ) );
+		add_action( 'woocommerce_store_api_checkout_order_processed', array( __CLASS__, 'remember' ) );
 	}
 
 	/** SessionID que envió el navegador, o cadena vacía. */
 	public static function session_id() {
 		$value = isset( $_COOKIE[ self::COOKIE ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ self::COOKIE ] ) ) : '';
 		return preg_match( '/^[a-f0-9-]{36}$/', $value ) ? $value : '';
+	}
+
+	/** Recuerda qué pedido usó la sesión. */
+	public static function remember( $order ) {
+		if ( WC()->session ) {
+			WC()->session->set( 'csfw_order', $order instanceof \WC_Order ? $order->get_id() : (int) $order );
+		}
+	}
+
+	/** La sesión ya se usó en un pedido pagado, aunque el cliente no viera la página de gracias. */
+	private static function is_used() {
+		$id    = WC()->session ? (int) WC()->session->get( 'csfw_order' ) : 0;
+		$order = $id ? wc_get_order( $id ) : null;
+		if ( ! $order || $order->needs_payment() || $order->has_status( 'checkout-draft' ) ) {
+			return false;
+		}
+		WC()->session->set( 'csfw_order', null );
+		return true;
 	}
 
 	private static function is_active() {
@@ -47,6 +67,7 @@ final class Fingerprint {
 				array(
 					'appId'  => Options::app_id(),
 					'cookie' => self::COOKIE,
+					'fresh'  => ! is_order_received_page() && self::is_used(),
 					'rotate' => is_order_received_page(),
 				)
 			) . ';',

@@ -115,7 +115,7 @@ class Settings extends \WC_Integration {
 				'class'       => 'wc-enhanced-select',
 				'default'     => array( 'processing', 'completed' ),
 				'options'     => $statuses,
-				'description' => __( 'Agrega "En espera" si tu pasarela autoriza primero y cobra después.', 'clearsale-woocommerce' ),
+				'description' => __( 'Agrega "En espera" si tu pasarela autoriza primero y cobra después: el pedido se analiza antes del cobro.', 'clearsale-woocommerce' ),
 			),
 			'passive'           => array(
 				'title'       => __( 'Modo pasivo', 'clearsale-woocommerce' ),
@@ -151,7 +151,7 @@ class Settings extends \WC_Integration {
 			'reference_prefix'  => array(
 				'title'       => __( 'Prefijo del pedido', 'clearsale-woocommerce' ),
 				'type'        => 'text',
-				'description' => __( 'Úsalo si varias tiendas comparten la cuenta de ClearSale, por ejemplo AR-. No lo cambies con análisis en curso.', 'clearsale-woocommerce' ),
+				'description' => __( 'Imprescindible si varias tiendas, o una tienda y su copia de pruebas, comparten la cuenta de ClearSale. Por ejemplo, AR-. No lo cambies con análisis en curso.', 'clearsale-woocommerce' ),
 			),
 		);
 	}

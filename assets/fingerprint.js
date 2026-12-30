@@ -45,7 +45,7 @@
 	var match = document.cookie.match(
 		new RegExp( '(?:^|; )' + config.cookie + '=([a-f0-9-]{36})(?:;|$)' )
 	);
-	var sessionId = match ? match[ 1 ] : newId();
+	var sessionId = match && ! config.fresh ? match[ 1 ] : newId();
 	setCookie( sessionId );
 
 	load( 'CsdpObject', 'csdp', 'https://device.clearsale.com.br/p/fp.js' );

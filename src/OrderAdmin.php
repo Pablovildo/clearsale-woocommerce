@@ -40,26 +40,31 @@ final class OrderAdmin {
 	}
 
 	public static function add_action( $actions, $order = null ) {
-		$excluded = $order instanceof \WC_Order && in_array( $order->get_payment_method(), Options::EXCLUDED_METHODS, true );
-		if ( Options::is_ready() && ! $excluded ) {
+		$allowed = true;
+		if ( $order instanceof \WC_Order ) {
+			$unpaid  = $order->has_status( array( 'auto-draft', 'checkout-draft', 'pending', 'failed', 'cancelled', 'refunded' ) );
+			$allowed = ! in_array( $order->get_payment_method(), Options::EXCLUDED_METHODS, true )
+				&& ( ! $unpaid || Analysis::is_submitted( $order ) );
+		}
+		if ( Options::is_ready() && $allowed ) {
 			$actions['csfw_refresh'] = __( 'Enviar a ClearSale o actualizar', 'clearsale-woocommerce' );
 		}
 		return $actions;
 	}
 
 	public static function refresh( $order ) {
-		$state = $order->get_meta( Analysis::META_STATE );
-		if ( Analysis::QUEUED === $state ) {
-			return; // Ya hay un envío en curso.
-		}
-		if ( ! in_array( $state, array( Analysis::SENT, Analysis::DONE ), true ) ) {
-			Analysis::enqueue( $order );
+		if ( ! Analysis::is_submitted( $order ) ) {
+			Analysis::enqueue( $order ); // Si ya había un envío programado, lo adelanta.
 			return;
 		}
 		try {
 			Analysis::refresh( $order );
 		} catch ( ApiException $e ) {
-			$order->add_order_note( 'ClearSale: ' . $e->getMessage() );
+			$order->add_order_note( 'ClearSale: ' . Logger::redact( $e->getMessage() ) );
+		}
+		$order = wc_get_order( $order->get_id() );
+		if ( $order ) {
+			Analysis::resume( $order );
 		}
 	}
 }

@@ -88,6 +88,19 @@ function settings( array $changes = array() ) {
 	delete_transient( 'csfw_token' );
 }
 
+/** El cambio lo hace una persona desde el panel. */
+function by_person( callable $change ) {
+	$GLOBALS['current_screen'] = new class() {
+		public function in_admin() {
+			return true;
+		}
+	};
+	wp_set_current_user( get_users( array( 'role' => 'administrator', 'fields' => 'ID' ) )[0] );
+	$change();
+	wp_set_current_user( 0 );
+	unset( $GLOBALS['current_screen'] );
+}
+
 /** Pedido como lo crea el checkout clásico con Payway. */
 function checkout( $method = 'payway_gateway', $cookie = '0b6f1a52-8c1e-4d2a-9f00-1234567890ab', $pay = true ) {
 	static $product;
@@ -211,7 +224,6 @@ function sends( $requests ) {
 }
 
 settings();
-Analysis::init(); // Los hooks de estado dependen de los ajustes, que aquí se guardan después del arranque.
 echo 'HPOS: ' . ( \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? 'sí' : 'no' ) . "\n";
 
 echo "Datos enviados\n";
@@ -243,7 +255,7 @@ echo "Decisiones\n";
 check( 'retiene mientras analiza', status( $id ), 'csfw-review' );
 $replies = array( 'AMA' );
 run( 'csfw_poll_order', $id );
-check( 'sigue consultando', count( as_get_scheduled_actions( array( 'hook' => 'csfw_poll_order', 'status' => 'pending', 'args' => array( $id, 1 ) ) ) ), 1 );
+check( 'sigue consultando', count( as_get_scheduled_actions( array( 'hook' => 'csfw_poll_order', 'status' => 'pending', 'args' => array( $id ) ) ) ), 1 );
 check( 'webhook con clave incorrecta', webhook( array( 'ID' => (string) $id, 'Status' => 'APA' ), 'otra' ), 401 );
 check( 'webhook sin clave', webhook( array( 'ID' => (string) $id, 'Status' => 'APA' ), '' ), 401 );
 check( 'webhook con estado desconocido', webhook( array( 'ID' => (string) $id, 'Status' => 'ZZZ' ) ), 400 );
@@ -263,7 +275,7 @@ foreach ( array( 'RPM', 'RPA', 'RPP', 'SUS', 'FRD', 'CAN' ) as $code ) {
 
 $id = checkout();
 run( 'csfw_submit_order', $id );
-wc_get_order( $id )->update_status( 'completed' );
+by_person( static fn() => wc_get_order( $id )->update_status( 'completed' ) );
 $replies = array( 'AMA', 'APA' );
 run( 'csfw_poll_order', $id );
 check( 'AMA no pisa un cambio manual', status( $id ), 'completed' );
@@ -280,9 +292,15 @@ run( 'csfw_submit_order', $id );
 check( 'se recupera', array( status( $id ), meta( $id, '_csfw_state' ) ), array( 'processing', 'done' ) );
 
 $id      = checkout();
-$replies = array( array( 400, array( 'Message' => 'The request is invalid.', 'ModelState' => array( 'e' => array( 'Order already exists' ) ) ) ) );
+$exists  = array( 400, array( 'Message' => 'The request is invalid.', 'ModelState' => array( 'e' => array( 'Order already exists' ) ) ) );
+$replies = array( new WP_Error( 'http', 'timeout' ), $exists );
+run( 'csfw_submit_order', $id );
 run( 'csfw_submit_order', $id );
 check( 'duplicado: consulta en vez de fallar', meta( $id, '_csfw_state' ), 'sent' );
+$id      = checkout();
+$replies = array( $exists );
+run( 'csfw_submit_order', $id );
+check( 'duplicado de otra tienda: no toma su decisión', array( meta( $id, '_csfw_state' ), meta( $id, '_csfw_status' ) ), array( 'failed', '' ) );
 
 $id      = checkout();
 $replies = array( array( 400, array( 'Message' => 'The request is invalid.' ) ) );
@@ -412,6 +430,127 @@ check( 'aviso repetido: el pedido retenido cuenta como pagado', $order->is_paid(
 remove_all_filters( 'woocommerce_order_is_paid_statuses' );
 unset( $_GET['mobbex_order_id'] );
 
+echo "Pagos repetidos y cambios durante el análisis\n";
+function pay( $id, $transaction ) {
+	$order = wc_get_order( $id );
+	$order->set_status( 'pending' );
+	$order->save();
+	wc_get_order( $id )->payment_complete( $transaction );
+}
+/** Ejecuta un cambio en el pedido mientras ClearSale responde. */
+function during_request( callable $change ) {
+	$hook = static function ( $pre, $args, $url ) use ( $change, &$hook ) {
+		if ( false !== strpos( $url, '/order/' ) ) {
+			remove_filter( 'pre_http_request', $hook, 5 );
+			$change();
+		}
+		return $pre;
+	};
+	add_filter( 'pre_http_request', $hook, 5, 3 );
+}
+
+$id      = checkout();
+$replies = array( 'RPA' );
+run( 'csfw_submit_order', $id );
+wc_get_order( $id )->update_status( 'failed' );
+pay( $id, '998877' );
+check( 'rechazado: el mismo pago no lo libera', status( $id ), 'csfw-rejected' );
+wc_get_order( $id )->update_status( 'processing' );
+check( 'rechazado: la pasarela no lo libera', status( $id ), 'csfw-rejected' );
+by_person( static fn() => wc_get_order( $id )->update_status( 'processing' ) );
+check( 'rechazado: una persona sí', status( $id ), 'processing' );
+wc_get_order( $id )->update_status( 'completed' );
+check( 'liberado: sigue su curso', status( $id ), 'completed' );
+
+$id = checkout();
+run( 'csfw_submit_order', $id );
+wc_get_order( $id )->update_status( 'failed' );
+$before = sends( $requests );
+pay( $id, 'OTRA' );
+check( 'otro pago se vuelve a encolar', meta( $id, '_csfw_state' ), 'queued' );
+$replies = array( 'RPA' );
+run( 'csfw_submit_order', $id );
+check( 'se analiza como reanálisis y se rechaza', array( sends( $requests ) - $before, last_order( $requests )['Reanalysis'], status( $id ) ), array( 1, true, 'csfw-rejected' ) );
+
+$id      = checkout();
+$replies = array( new WP_Error( 'http', 'timeout' ) );
+run( 'csfw_submit_order', $id );
+wc_get_order( $id )->update_status( 'cancelled' );
+run( 'csfw_submit_order', $id );
+pay( $id, 'OTRA' );
+$replies = array( 'NVO' );
+run( 'csfw_submit_order', $id );
+check( 'cancelado durante los reintentos y pagado: se retiene', status( $id ), 'csfw-review' );
+
+$id = checkout();
+run( 'csfw_submit_order', $id );
+during_request( static fn() => wc_get_order( $id )->update_status( 'refunded' ) );
+$replies = array( 'APA' );
+run( 'csfw_poll_order', $id );
+check( 'reembolso durante la consulta', status( $id ), 'refunded' );
+$id = checkout();
+during_request( static fn() => by_person( static fn() => wc_get_order( $id )->update_status( 'completed' ) ) );
+$replies = array( 'RPA' );
+run( 'csfw_submit_order', $id );
+check( 'completado a mano durante el envío', status( $id ), 'completed' );
+
+settings( array( 'send_statuses' => array( 'on-hold', 'processing' ) ) );
+$id = checkout( 'payway_gateway', $sid, false );
+wc_get_order( $id )->update_status( 'on-hold' );
+run( 'csfw_submit_order', $id );
+wc_get_order( $id )->payment_complete( 'CAPTURA' );
+$order = wc_get_order( $id );
+check( 'cobro durante el análisis: se registra y sigue retenido', array( $order->get_status(), $order->get_transaction_id(), (bool) $order->get_date_paid() ), array( 'csfw-review', 'CAPTURA', true ) );
+webhook( array( 'ID' => (string) $id, 'Status' => 'APA' ) );
+check( 'al aprobar queda pagado', status( $id ), 'processing' );
+settings();
+
+$id = checkout();
+as_unschedule_all_actions( '', array(), 'csfw' );
+do_action( 'csfw_daily' );
+check( 'la tarea diaria retoma un envío perdido', run( 'csfw_submit_order', $id ) );
+as_unschedule_all_actions( '', array(), 'csfw' );
+do_action( 'csfw_daily' );
+check( 'y una consulta perdida', run( 'csfw_poll_order', $id ) );
+
+settings( array( 'passive' => 'yes' ) );
+$replies = array( 'APA' );
+run( 'csfw_poll_order', $id );
+check( 'modo pasivo: libera lo que ya estaba retenido', status( $id ), 'processing' );
+settings();
+check( 'un aviso atrasado no reabre la decisión', array( webhook( array( 'ID' => (string) $id, 'Status' => 'AMA' ) ), meta( $id, '_csfw_status' ), meta( $id, '_csfw_state' ) ), array( 200, 'APA', 'done' ) );
+
+$id    = checkout();
+$order = wc_get_order( $id );
+$order->update_status( 'completed' );
+run( 'csfw_submit_order', $id );
+$mails   = array();
+$replies = array( 'APA' );
+run( 'csfw_poll_order', $id );
+check( 'completado: vuelve sin repetir el correo', array( status( $id ), $mails ), array( 'completed', array() ) );
+
+$id      = checkout();
+$replies = array( array( 400, array( 'Message' => 'ana@example.com no es válido' ) ) );
+run( 'csfw_submit_order', $id );
+check( 'las notas no repiten correos', false === strpos( wc_get_order_notes( array( 'order_id' => $id ) )[0]->content, 'ana@' ) );
+
+$id = checkout();
+wc_get_order( $id )->update_status( 'refunded' );
+check( 'reembolsado: borra los datos de tarjeta', meta( $id, '_csfw_payway_card' ), '' );
+$old   = checkout( 'payway_gateway', $sid, false );
+$order = wc_get_order( $old );
+$order->set_date_created( time() - 8 * DAY_IN_SECONDS );
+$order->save();
+$recent = checkout( 'payway_gateway', $sid, false );
+do_action( 'csfw_daily' );
+check( 'abandonado: borra los datos a los siete días', array( meta( $old, '_csfw_payway_card' ), is_array( meta( $recent, '_csfw_payway_card' ) ) ), array( '', true ) );
+
+$order = wc_get_order( checkout() );
+$order->set_address( array( 'first_name' => 'Luis', 'last_name' => 'Gómez', 'address_1' => 'Otra 1', 'city' => 'Salta', 'state' => 'A', 'postcode' => 'A4400', 'country' => 'AR' ), 'shipping' );
+$data = OrderMapper::map( $order );
+check( 'otra persona recibe: sin el DNI del comprador', array( $data['BillingData']['LegalDocument'], $data['ShippingData']['LegalDocument'] ?? null ), array( '30123456', null ) );
+check( 'fecha de pago con zona horaria', (bool) preg_match( '/[+-]\d\d:\d\d$/', $data['Payments'][0]['Date'] ) );
+
 echo "Alcance\n";
 check( 'otro medio de pago no se analiza', meta( checkout( 'bacs' ), '_csfw_state' ), '' );
 $id = checkout( 'getnet_gateway' );
@@ -447,6 +586,10 @@ $phones = array(
 	'+54 9 351 234 5678' => array( '351', '2345678' ),
 	'0294 15 441-2345'   => array( '294', '4412345' ),
 	'02954 15 412345'    => array( '', '2954412345' ),
+	'02983 15 412345'    => array( '', '2983412345' ),
+	'2942 412345'        => array( '', '2942412345' ),
+	'294 4412345'        => array( '294', '4412345' ),
+	'264 4212345'        => array( '264', '4212345' ),
 	'+598 99 123 456'    => array( '', '59899123456' ),
 );
 foreach ( $phones as $input => $expected ) {

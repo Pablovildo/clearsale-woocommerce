@@ -80,7 +80,8 @@ final class Fiserv extends CardGateway {
 			'installments' => (int) self::posted( 'number_of_installments' ),
 		);
 		// El plugin de Fiserv envía el nombre de facturación como titular: si vuelve igual, no prueba nada.
-		if ( $new['holder'] === $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ) {
+		$billing = $order->get_billing_first_name() . ' ' . $order->get_billing_last_name();
+		if ( strtolower( remove_accents( $new['holder'] ) ) === strtolower( remove_accents( $billing ) ) ) {
 			$new['holder'] = '';
 		}
 		if ( ! $new['installments'] ) {

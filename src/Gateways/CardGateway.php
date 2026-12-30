@@ -14,13 +14,18 @@ abstract class CardGateway {
 	const ID        = '';
 	const META_CARD = '';
 
+	/** Días que se conservan los datos si el pedido no llega a ClearSale. */
+	const MAX_DAYS = 7;
+
 	public static function init() {
 		add_action( 'csfw_session_captured', array( static::class, 'capture' ) );
 		add_filter( 'csfw_payment_data', array( static::class, 'payment_data' ), 5, 2 );
 		add_action( 'csfw_order_submitted', array( static::class, 'forget' ) );
-		foreach ( array( 'failed', 'cancelled' ) as $status ) {
+		foreach ( array( 'failed', 'cancelled', 'refunded' ) as $status ) {
 			add_action( 'woocommerce_order_status_' . $status, array( static::class, 'forget' ) );
 		}
+		add_action( 'woocommerce_privacy_before_remove_order_personal_data', array( static::class, 'forget' ) );
+		add_action( 'csfw_daily', array( static::class, 'forget_old' ) );
 	}
 
 	/** Lee del checkout los datos permitidos. El pedido se guarda después. */
@@ -37,6 +42,21 @@ abstract class CardGateway {
 		}
 		$order->delete_meta_data( static::META_CARD );
 		$order->save_meta_data();
+	}
+
+	/** Pagos abandonados o que nunca se pudieron enviar. */
+	public static function forget_old() {
+		$orders = wc_get_orders(
+			array(
+				'limit'        => 200,
+				'type'         => 'shop_order',
+				'status'       => array_keys( wc_get_order_statuses() ),
+				'date_created' => '<' . ( time() - self::MAX_DAYS * DAY_IN_SECONDS ),
+				'meta_key'     => static::META_CARD, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_compare' => 'EXISTS',
+			)
+		);
+		array_map( array( static::class, 'forget' ), $orders );
 	}
 
 	protected static function is_analyzed() {

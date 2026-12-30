@@ -3,7 +3,7 @@
  * Plugin Name:          Antifraude ClearSale para WooCommerce
  * Plugin URI:           https://github.com/Pablovildo/clearsale-woocommerce
  * Description:          Envía los pedidos a ClearSale para el análisis de fraude y aplica su decisión en la tienda. Plugin independiente, no oficial.
- * Version:              0.5.0
+ * Version:              0.6.0
  * Requires at least:    6.5
  * Requires PHP:         7.4
  * Requires Plugins:     woocommerce
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CSFW_VERSION', '0.5.0' );
+define( 'CSFW_VERSION', '0.6.0' );
 define( 'CSFW_FILE', __FILE__ );
 
 spl_autoload_register(
@@ -53,9 +53,20 @@ add_action(
 
 register_deactivation_hook(
 	__FILE__,
-	static function () {
-		if ( function_exists( 'as_unschedule_all_actions' ) ) {
-			as_unschedule_all_actions( '', array(), 'csfw' );
+	static function ( $network_wide ) {
+		// Al reactivarlo, la tarea diaria retoma los pedidos pendientes.
+		$sites = is_multisite() && $network_wide ? get_sites( array( 'fields' => 'ids', 'number' => 0 ) ) : array( get_current_blog_id() );
+		foreach ( $sites as $site ) {
+			if ( is_multisite() ) {
+				switch_to_blog( $site );
+			}
+			wp_clear_scheduled_hook( 'csfw_daily' );
+			if ( function_exists( 'as_unschedule_all_actions' ) ) {
+				as_unschedule_all_actions( '', array(), 'csfw' );
+			}
+			if ( is_multisite() ) {
+				restore_current_blog();
+			}
 		}
 	}
 );

@@ -52,7 +52,7 @@ final class Mobbex {
 			$cards[] = self::source_data( $payment['source'] ?? array() ) + array(
 				'Date'   => $payments[0]['Date'],
 				'Amount' => round( (float) $payment['total'], 4 ),
-				'Type'   => $payments[0]['Type'],
+				'Type'   => PaymentData::OTHER,
 			);
 		}
 		return $cards ? $cards : $payments;

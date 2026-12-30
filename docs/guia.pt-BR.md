@@ -2,7 +2,7 @@
 
 [Español](guia.es.md) · [English](guide.en.md) · **Português**
 
-Versão documentada: 0.5.0. Última atualização: 30 de dezembro de 2026.
+Versão documentada: 0.6.0. Última atualização: 30 de dezembro de 2026.
 
 ## 1. Resumo
 
@@ -29,7 +29,7 @@ O plugin foi escrito do zero, sem reutilizar código de outros plugins da ClearS
 2. **O cliente paga.** O plugin salva a sessão no pedido e, se o pagamento é com Payway ou Fiserv, os dados permitidos do cartão. Com a Fiserv, a maioria chega na confirmação do pagamento. Com a Mobbex, todos.
 3. **O pagamento é confirmado.** O pedido passa para "Processando" ou "Concluído" e o envio é agendado para 30 segundos depois. Essa pausa permite que o gateway termine de salvar os dados.
 4. **O pedido é enviado.** Fora do modo passivo, ele fica no status "En análisis de fraude" (Em análise de fraude).
-5. **A ClearSale decide.** A resposta chega por webhook. Como reserva, o plugin consulta após 5, 10, 15 e 30 minutos e, depois, a cada hora por cerca de sete dias.
+5. **A ClearSale decide.** A resposta chega por webhook. Como reserva, o plugin consulta aos 5, 15, 30 e 60 minutos e, depois, a cada hora por cerca de sete dias.
 6. **O plugin aplica a decisão.** Ele muda o status do pedido e adiciona uma nota.
 
 A análise ocorre **depois da cobrança**, porque Payway, Fiserv e Mobbex, em sua configuração habitual, cobram e confirmam em uma única etapa.
@@ -38,7 +38,7 @@ A análise ocorre **depois da cobrança**, porque Payway, Fiserv e Mobbex, em su
 
 | Códigos | Significado | O que acontece com o pedido |
 |---|---|---|
-| `NVO`, `AMA`, `APG` | Em análise ou aguardando pagamento | Continua retido |
+| `NVO`, `AMA`, `APG` | Em análise, ou aprovado na primeira etapa e aguardando o pagamento | Continua retido |
 | `APA`, `APM` | Aprovado | Volta ao status anterior ou ao configurado |
 | `RPM`, `RPA`, `RPP`, `SUS`, `FRD` | Reprovado | Passa para "Rechazado por fraude" (Reprovado por fraude) ou para o status configurado |
 | `CAN` | O cliente pediu o cancelamento | Igual a uma reprovação |
@@ -47,10 +47,13 @@ A análise ocorre **depois da cobrança**, porque Payway, Fiserv e Mobbex, em su
 ### Regras de segurança operacional
 
 - **Modo passivo:** vem ativado. Registra as decisões sem alterar nenhum pedido.
-- **Alterações manuais:** se uma pessoa muda o status de um pedido retido, o plugin não o sobrescreve.
+- **Alterações manuais:** se uma pessoa muda o status de um pedido retido, o plugin não o sobrescreve. Só uma pessoa pode liberá-lo: se um gateway tentar, o pedido volta à retenção ou à reprovação.
+- **Outra tentativa de pagamento:** se o pagamento falha e o cliente paga de novo, o pedido é analisado outra vez com os dados novos.
 - **Reembolsos:** o plugin nunca reembolsa. A decisão é da loja.
 - **A ClearSale não responde:** o plugin tenta de novo após 1, 5, 15, 60, 180, 360 e 720 minutos, cerca de 22 horas no total. Se tudo falhar, o pedido continua retido e recebe uma nota.
-- **Pedidos repetidos:** se a ClearSale já tinha o pedido, o plugin consulta o status em vez de falhar.
+- **Pedidos repetidos:** se a ClearSale já tinha o pedido porque um envio foi interrompido, o plugin consulta o status. Se for de outra loja, avisa que falta o prefixo.
+- **Tarefas perdidas:** uma vez por dia são retomados os envios e as consultas que ficaram sem agendamento.
+- **Avisos do WooCommerce:** ao voltar da retenção, o e-mail ao cliente não se repete, mas as ações internas de "Processando" ou "Concluído" são executadas outra vez. Verifique se suas extensões de faturamento ou envio toleram isso.
 
 ## 4. Requisitos
 
@@ -77,7 +80,7 @@ A tela do plugin está apenas em espanhol. Por isso, a tabela mostra cada rótul
 
 | Configuração | Uso | Valor inicial |
 |---|---|---|
-| Activar (Ativar) | Liga o envio de pedidos | Não |
+| Activar (Ativar) | Liga o envio de pedidos. Ao desligar, os que já estavam em andamento terminam a análise | Não |
 | Ambiente (Ambiente) | Testes ou produção | Testes |
 | ApiKey, ClientID, ClientSecret | Credenciais da ClearSale | Vazio |
 | APP_ID del fingerprint (APP_ID do fingerprint) | Identificador usado pelos scripts | Primeiros 10 caracteres do ClientID |
@@ -85,10 +88,10 @@ A tela do plugin está apenas em espanhol. Por isso, a tabela mostra cada rótul
 | Medios de pago a analizar (Meios de pagamento a analisar) | Gateways cujos pedidos são enviados | Payway, Fiserv e Mobbex |
 | Medios que cobran con tarjeta (Meios que cobram com cartão) | Gateways informados como cartão mesmo que não salvem os dados | Nenhum |
 | Estados que inician el análisis (Status que iniciam a análise) | Quando o pedido é enviado | Processando e Concluído |
-| Modo pasivo (Modo passivo) | Registra sem alterar pedidos | Sim |
+| Modo pasivo (Modo passivo) | Registra sem alterar pedidos. Os que já estavam retidos são liberados ou reprovados mesmo assim | Sim |
 | Estado: en análisis, aprobado, rechazado (Status: em análise, aprovado, reprovado) | Status aplicados pelo plugin | Próprios; ao aprovar, o anterior |
 | Campo del documento (Campo do documento) | Metadado com o documento do comprador | Vazio; com Payway e Mobbex, usa-se o DNI do titular. Convém preenchê-lo com a Fiserv |
-| Prefijo del pedido (Prefixo do pedido) | Diferencia lojas que compartilham a conta | Vazio |
+| Prefijo del pedido (Prefixo do pedido) | Obrigatório se várias lojas, ou uma loja e sua cópia de testes, compartilham a conta | Vazio |
 
 As credenciais também podem ser definidas no `wp-config.php` com `CSFW_API_KEY`, `CSFW_CLIENT_ID` e `CSFW_CLIENT_SECRET`.
 
@@ -133,6 +136,7 @@ Se o site tiver senha de servidor ou firewall, é preciso liberar o caminho `/wp
 Detalhes importantes:
 
 - **Telefones argentinos:** os prefixos 54, 9, 0 e 15 são removidos e o código de área é separado. Os códigos de quatro dígitos vão junto com o número, porque a ClearSale aceita três.
+- **Documento:** é enviado com os dados de cobrança. Nos de entrega, só se a mesma pessoa receber.
 - **Estado e código postal:** são obrigatórios para a ClearSale. Se faltarem, são enviados `XX` e `00000000`.
 - **Parcelas:** é enviada a quantidade real do plano, não o código interno do gateway.
 - **Pagamentos com vários cartões:** com a Mobbex, cada cartão aprovado é informado com seu valor.
@@ -141,10 +145,11 @@ Detalhes importantes:
 ### Privacidade e segurança
 
 - O plugin nunca lê nem salva o número completo do cartão ou o CVV.
-- Os dados de cartão da Payway e da Fiserv são salvos temporariamente no pedido. São apagados quando a ClearSale o recebe, ou se o pagamento falha ou é cancelado.
+- Os dados de cartão da Payway e da Fiserv são salvos temporariamente no pedido. São apagados quando a ClearSale o recebe, ou se o pagamento falha, é cancelado ou reembolsado. Se o pedido for abandonado, após sete dias. Também ao desinstalar o plugin.
 - Com a Mobbex, este plugin não salva dados de cartão: lê os que o plugin da Mobbex deixa no pedido. Esses dados, com o número mascarado, permanecem ali porque são da Mobbex.
 - A tela de configurações não mostra os segredos salvos.
-- Os registros ocultam credenciais e e-mails.
+- O cliente vê "En revisión" (Em revisão) ou "No aprobado" (Não aprovado) em sua conta, não a palavra fraude.
+- Os registros e as notas ocultam credenciais e e-mails.
 - A loja deve informar em sua política de privacidade que compartilha dados com a ClearSale.
 - O fingerprint pode aguardar o consentimento de cookies com o filtro `csfw_load_fingerprint`.
 
@@ -158,9 +163,9 @@ Cada pedido analisado mostra a decisão e, se a ClearSale a informar, a pontuaç
 | Aparece "Sin fingerprint" (Sem fingerprint) | Bloqueadores, consentimento de cookies ou otimizadores de JavaScript |
 | Aparece "No se pudo analizar" (Não foi possível analisar) | A nota do pedido indica o erro. Corrija-o e use a ação manual |
 | A decisão não chega | A URL e a chave do webhook. A consulta periódica deve trazê-la mesmo assim |
-| Faltam dados do cartão | Se a página de pagamento clássica e um dos plugins da [seção 12](#12-gateways-da-argentina) estão em uso |
+| Faltam dados do cartão | Se a página de pagamento clássica (exceto com a Mobbex) e um dos plugins da [seção 12](#12-gateways-da-argentina) estão em uso |
 
-**Antes de desativar o plugin**, resolva os pedidos em "En análisis de fraude". A desativação cancela os envios e as consultas pendentes, e os status próprios deixam de estar disponíveis.
+**Antes de desativar o plugin**, resolva os pedidos em "En análisis de fraude". A desativação interrompe os envios e as consultas pendentes, e os status próprios deixam de estar disponíveis. Se você o ativar de novo, eles são retomados.
 
 ## 9. O que foi testado e o que falta
 
@@ -179,7 +184,7 @@ Testes realizados em 30 de dezembro de 2026 com WordPress 7.2 e WooCommerce 11.4
 | Fiserv | Testado com seu plugin real 2.1 e o sandbox da ClearSale. A página de pagamento e as respostas da Fiserv foram simuladas |
 | Mobbex | Testado com seu plugin real 6.0.1 e o sandbox da ClearSale: página da Mobbex, dois cartões e formulário na loja. As respostas da Mobbex foram simuladas conforme sua documentação |
 | Produção | Não testado |
-| Versões mínimas de PHP, WordPress e WooCommerce | Não testado |
+| Versões mínimas | Testado com WordPress 6.5 e WooCommerce 8.2, em PHP 8.3. Falta PHP 7.4 |
 
 O sandbox revelou um erro da versão 0.1.0, já corrigido: a ClearSale rejeita campos personalizados que não conhece. **A versão 0.1.0 não deve ser usada.**
 
@@ -197,7 +202,8 @@ O sandbox revelou um erro da versão 0.1.0, já corrigido: a ClearSale rejeita c
 - [ ] A ClearSale confirma o servidor de produção: `integration.clear.sale` ou `integration.clearsale.com.br`.
 - [ ] A ClearSale confirma o `APP_ID` e que os scripts do fingerprint são os atuais.
 - [ ] A ClearSale confirma se reenvia o webhook e como tratar cartões de débito.
-- [ ] Teste com as versões mínimas declaradas.
+- [ ] A ClearSale confirma se é preciso informar o pagamento (`PGA`) quando responde `APG`, e como quer receber o acréscimo financeiro, que hoje vai só nos totais.
+- [ ] Teste com PHP 7.4.
 - [ ] Revisão de código e de segurança por outra pessoa.
 
 ## 10. Se for substituir outro plugin da ClearSale

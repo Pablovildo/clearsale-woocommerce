@@ -36,5 +36,15 @@ final class Plugin {
 		Gateways\Fiserv::init();
 		Gateways\Mobbex::init();
 		OrderAdmin::init();
+
+		add_action( 'csfw_daily', array( Analysis::class, 'recover' ) );
+		add_action(
+			'init',
+			static function () {
+				if ( ! wp_next_scheduled( 'csfw_daily' ) ) {
+					wp_schedule_event( time() + MINUTE_IN_SECONDS, 'daily', 'csfw_daily' );
+				}
+			}
+		);
 	}
 }

@@ -3,7 +3,7 @@
  * Estados de pedido propios.
  *
  * Son propios para no repetir correos: WooCommerce vuelve a avisar al cliente
- * cuando un pedido pasa de "En espera" a "Procesando".
+ * cuando un pedido pasa de "En espera" a "Procesando". Analysis evita el de "Completado".
  *
  * @package CSFW
  */
@@ -52,6 +52,13 @@ final class OrderStatuses {
 	}
 
 	public static function add_labels( $statuses ) {
+		if ( ! is_admin() && did_action( 'wp' ) && is_account_page() ) {
+			// El cliente no tiene por qué leer una acusación de fraude.
+			return $statuses + array(
+				'wc-' . self::ANALYZING => __( 'En revisión', 'clearsale-woocommerce' ),
+				'wc-' . self::REJECTED  => __( 'No aprobado', 'clearsale-woocommerce' ),
+			);
+		}
 		return $statuses + self::labels();
 	}
 }

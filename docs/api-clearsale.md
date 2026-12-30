@@ -26,14 +26,14 @@ Fuente: https://www.clear.sale/developers/api (consultada el 2026-12-30).
 | En análisis | `NVO`, `AMA` |
 | Rechazado | `RPM`, `RPA`, `RPP`, `SUS`, `FRD` |
 | Cancelado por el cliente | `CAN` |
-| Esperando pago | `APG` |
+| Aprobado en la primera etapa, en espera del pago | `APG` |
 | Error | `ERR` |
 
 ## Comprobado en el sandbox (2026-12-30)
 
 - `CustomFields` solo admite nombres conocidos. Funcionan `GATEWAY`, `TRANSACTION_ID`, `AVS_RESPONSE` y `CVV_RESULT_CODE`; uno desconocido devuelve HTTP 500 `Unexpected Error`.
 - El ID vuelve en mayúsculas.
-- Un pedido repetido devuelve HTTP 400 `Order already exists`; con `Reanalysis: true` se acepta.
+- Un pedido repetido devuelve HTTP 400 `Order already exists`; con `Reanalysis: true` se acepta. Si el pedido no existía, `Reanalysis: true` devuelve el mismo error.
 - Un pedido inexistente devuelve HTTP 404.
 - El token dura 24 horas.
 - Se aceptan el país `AR`, provincias de una letra, la moneda `ARS` y un comprador sin teléfono.

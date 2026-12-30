@@ -4,12 +4,12 @@
 
 Plugin de WooCommerce que envía los pedidos a ClearSale para el análisis de fraude y aplica su decisión en la tienda. Es un proyecto independiente, no un producto oficial de ClearSale, Payway, Fiserv ni Mobbex.
 
-**Estado: 0.5.0, en desarrollo.** Probado con el sandbox de ClearSale, los plugins reales de Fiserv y Mobbex con respuestas simuladas y una pasarela que imita a Payway. Faltan el webhook desde ClearSale y cobros de prueba reales: no usar en producción.
+**Estado: 0.6.0, en desarrollo.** Probado con el sandbox de ClearSale, los plugins reales de Fiserv y Mobbex con respuestas simuladas y una pasarela que imita a Payway. Faltan el webhook desde ClearSale y cobros de prueba reales: no usar en producción.
 
 ## Qué hace
 
 - Carga el fingerprint y el mapper en la tienda, y envía el mismo `SessionID` con el pedido.
-- Envía BIN, últimos 4 dígitos, titular, vencimiento, marca, cuotas y DNI de los pagos con Payway Argentina, y los datos equivalentes que informan Fiserv y Mobbex. [Getnet Argentina está excluida](docs/guia.es.md#getnet-no-es-viable-para-clearsale) porque no entrega datos de la tarjeta. Nunca lee el número completo ni el CVV.
+- Envía BIN, últimos 4 dígitos, titular, vencimiento, marca, cuotas y DNI de los pagos con Payway Argentina, y los datos equivalentes que informan Fiserv y Mobbex. [Getnet Argentina está excluida](https://github.com/Pablovildo/clearsale-woocommerce/blob/main/docs/guia.es.md#getnet-no-es-viable-para-clearsale) porque no entrega datos de la tarjeta. Nunca lee el número completo ni el CVV.
 - Retiene el pedido mientras no hay decisión y reintenta si ClearSale no responde.
 - Recibe la decisión por webhook, con una consulta periódica de respaldo.
 - No pisa cambios de estado hechos a mano ni reembolsa por su cuenta.
@@ -33,7 +33,7 @@ El plugin necesita que WP-Cron funcione. En producción conviene ejecutarlo con 
 
 ## Privacidad
 
-El plugin comparte con ClearSale datos del comprador, del pago y del dispositivo. Inclúyelo en la política de privacidad de la tienda. Los datos de tarjeta de Payway y Fiserv se borran del pedido cuando ClearSale lo recibe, o si el pago falla o se cancela. Con Mobbex no se guarda ninguno: se leen los que deja su propio plugin.
+El plugin comparte con ClearSale datos del comprador, del pago y del dispositivo. Inclúyelo en la política de privacidad de la tienda. Los datos de tarjeta de Payway y Fiserv se borran del pedido cuando ClearSale lo recibe, o si el pago falla, se cancela o se reembolsa; si queda abandonado, a los siete días. Con Mobbex no se guarda ninguno: se leen los que deja su propio plugin.
 
 Para esperar el consentimiento de cookies:
 
@@ -61,5 +61,5 @@ WP_PATH=/ruta/a/un/wordpress/de/prueba php tests/integration.php
 
 Usa un sitio descartable: la prueba crea pedidos y cambia los ajustes.
 
-- [Requisitos y pendientes](docs/requisitos.md)
-- [Resumen de la API de ClearSale](docs/api-clearsale.md)
+- [Requisitos y pendientes](https://github.com/Pablovildo/clearsale-woocommerce/blob/main/docs/requisitos.md)
+- [Resumen de la API de ClearSale](https://github.com/Pablovildo/clearsale-woocommerce/blob/main/docs/api-clearsale.md)

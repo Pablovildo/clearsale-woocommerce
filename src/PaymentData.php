@@ -30,7 +30,7 @@ final class PaymentData {
 		$date   = $paid ? $paid : $order->get_date_created();
 
 		$data = array(
-			'Date'   => $date ? $date->format( 'Y-m-d\TH:i:s' ) : gmdate( 'Y-m-d\TH:i:s' ),
+			'Date'   => $date ? $date->format( 'c' ) : gmdate( 'c' ),
 			'Amount' => round( (float) $order->get_total(), 4 ),
 			'Type'   => self::type( $method ),
 		);

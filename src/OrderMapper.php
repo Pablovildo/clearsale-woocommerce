@@ -92,7 +92,7 @@ final class OrderMapper {
 			'Items'         => $items,
 			'CustomFields'  => $custom,
 			'SessionID'     => (string) $order->get_meta( Analysis::META_SESSION ),
-			'Reanalysis'    => '' !== (string) $order->get_meta( Analysis::META_CODE ),
+			'Reanalysis'    => '' !== (string) $order->get_meta( Analysis::META_CODE ) || Analysis::ACCEPTED === $order->get_meta( Analysis::META_KNOWN ),
 		);
 
 		/**
@@ -125,7 +125,7 @@ final class OrderMapper {
 			 * @param string    $document Documento o cadena vacía.
 			 * @param \WC_Order $order    Pedido.
 			 */
-			'LegalDocument' => (string) apply_filters( 'csfw_legal_document', '' !== $key ? (string) $order->get_meta( $key ) : '', $order ),
+			'LegalDocument' => preg_replace( '/[^0-9A-Za-z]/', '', (string) apply_filters( 'csfw_legal_document', '' !== $key ? (string) $order->get_meta( $key ) : '', $order ) ),
 			'Address'       => array(
 				'AddressLine1' => $address['address_1'],
 				'AddressLine2' => $address['address_2'],
@@ -136,7 +136,9 @@ final class OrderMapper {
 			),
 			'Phones'        => Phone::parse( $phone, $country ),
 		);
-		if ( '' === $person['LegalDocument'] ) {
+		// Quien recibe puede ser otra persona: no se le asigna el documento del comprador.
+		$is_buyer = 'billing' === $type || 0 === strcasecmp( $name, trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ) );
+		if ( '' === $person['LegalDocument'] || ! $is_buyer ) {
 			unset( $person['LegalDocument'] );
 		}
 		return $person;

@@ -39,7 +39,7 @@ final class Status {
 		$labels = array(
 			'NVO' => __( 'Pedido recibido', 'clearsale-woocommerce' ),
 			'AMA' => __( 'En análisis manual', 'clearsale-woocommerce' ),
-			'APG' => __( 'Esperando pago', 'clearsale-woocommerce' ),
+			'APG' => __( 'Aprobado en la primera etapa, en espera del pago', 'clearsale-woocommerce' ),
 			'APA' => __( 'Aprobado automáticamente', 'clearsale-woocommerce' ),
 			'APM' => __( 'Aprobado por un analista', 'clearsale-woocommerce' ),
 			'RPM' => __( 'Rechazado: no se pudo contactar al cliente', 'clearsale-woocommerce' ),
