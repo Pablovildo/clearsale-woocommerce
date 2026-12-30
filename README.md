@@ -1,1 +1,62 @@
-# clearsale-woocommerce
+# Antifraude ClearSale para WooCommerce
+
+Plugin de WooCommerce que envía los pedidos a ClearSale para el análisis de fraude y aplica su decisión en la tienda. Es un proyecto independiente, no un producto oficial de ClearSale ni de Payway.
+
+**Estado: 0.1.0, en desarrollo.** Probado con respuestas simuladas de ClearSale. Todavía no se probó con el sandbox real ni con cobros reales de Payway: no usar en producción.
+
+## Qué hace
+
+- Carga el fingerprint y el mapper en la tienda, y envía el mismo `SessionID` con el pedido.
+- Envía BIN, últimos 4 dígitos, titular, vencimiento, marca, cuotas y DNI de los pagos con Payway Argentina. Nunca lee el número completo ni el CVV.
+- Retiene el pedido mientras no hay decisión y reintenta si ClearSale no responde.
+- Recibe la decisión por webhook, con una consulta periódica de respaldo.
+- No pisa cambios de estado hechos a mano ni reembolsa por su cuenta.
+- Funciona con HPOS.
+
+## Requisitos
+
+WordPress 6.5, WooCommerce 8.2 y PHP 7.4 o superiores. Credenciales de ClearSale: `ApiKey`, `ClientID` y `ClientSecret`.
+
+## Instalación
+
+1. Genera el ZIP con `bin/build.sh` y súbelo en **Plugins > Añadir nuevo > Subir plugin**.
+2. Abre **WooCommerce > Ajustes > Integración > ClearSale**.
+3. Carga las credenciales de sandbox. Al guardar se comprueba la conexión.
+4. Entrega a ClearSale la URL del webhook que aparece en esa pantalla.
+5. Empieza en **modo pasivo**: registra las decisiones sin cambiar los pedidos.
+
+Las credenciales también se pueden definir en `wp-config.php` con `CSFW_API_KEY`, `CSFW_CLIENT_ID` y `CSFW_CLIENT_SECRET`.
+
+El plugin necesita que WP-Cron funcione. En producción conviene ejecutarlo con un cron del servidor.
+
+## Privacidad
+
+El plugin comparte con ClearSale datos del comprador, del pago y del dispositivo. Inclúyelo en la política de privacidad de la tienda. El titular y el DNI del formulario de Payway se borran del pedido cuando ClearSale lo recibe, o si el pago falla o se cancela.
+
+Para esperar el consentimiento de cookies:
+
+```php
+add_filter( 'csfw_load_fingerprint', fn() => mi_funcion_de_consentimiento() );
+```
+
+## Extensión
+
+| Filtro | Uso |
+|---|---|
+| `csfw_payment_data` | Agregar los datos de tarjeta de otra pasarela |
+| `csfw_order_data` | Ajustar el pedido antes de enviarlo |
+| `csfw_legal_document` | Indicar el documento del comprador |
+| `csfw_should_analyze_order` | Decidir qué pedidos se analizan |
+| `csfw_load_fingerprint` | Condicionar la carga del fingerprint |
+| `csfw_api_base_url` | Cambiar el servidor de ClearSale |
+
+## Desarrollo
+
+```bash
+WP_PATH=/ruta/a/un/wordpress/de/prueba php tests/integration.php
+```
+
+Usa un sitio descartable: la prueba crea pedidos y cambia los ajustes.
+
+- [Requisitos y pendientes](docs/requisitos.md)
+- [Resumen de la API de ClearSale](docs/api-clearsale.md)

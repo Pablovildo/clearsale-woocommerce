@@ -1,0 +1,100 @@
+<?php
+/**
+ * Datos del pago que se informan a ClearSale.
+ *
+ * @package CSFW
+ */
+
+namespace CSFW;
+
+defined( 'ABSPATH' ) || exit;
+
+final class PaymentData {
+
+	const CREDIT_CARD = 1;
+	const OTHER       = 14;
+
+	/** Medios conocidos, con el código de la tabla Payment Method. */
+	const TYPES = array(
+		'bacs'         => 6,
+		'cheque'       => 8,
+		'cod'          => 9,
+		'paypal'       => 13,
+		'ppcp-gateway' => 13,
+	);
+
+	public static function build( \WC_Order $order ) {
+		$method = $order->get_payment_method();
+		$paid   = $order->get_date_paid();
+		$date   = $paid ? $paid : $order->get_date_created();
+
+		$data = array(
+			'Date'   => $date ? $date->format( 'Y-m-d\TH:i:s' ) : gmdate( 'Y-m-d\TH:i:s' ),
+			'Amount' => round( (float) $order->get_total(), 4 ),
+			'Type'   => self::type( $method ),
+		);
+
+		foreach ( $order->get_payment_tokens() as $token_id ) {
+			$token = \WC_Payment_Tokens::get( $token_id );
+			if ( $token instanceof \WC_Payment_Token_CC ) {
+				$data['Type']               = self::CREDIT_CARD;
+				$data['CardEndNumber']      = $token->get_last4();
+				$data['CardExpirationDate'] = $token->get_expiry_month() . '/' . $token->get_expiry_year();
+				$data['CardType']           = self::card_type( $token->get_card_type() );
+			}
+		}
+
+		/**
+		 * Agrega lo que cada pasarela conozca: CardBin, CardEndNumber, CardHolderName,
+		 * CardExpirationDate, CardType, QtyInstallments, Nsu o Type.
+		 *
+		 * @param array     $data  Datos del pago.
+		 * @param \WC_Order $order Pedido.
+		 */
+		return self::clean( (array) apply_filters( 'csfw_payment_data', $data, $order ) );
+	}
+
+	public static function card_type( $brand ) {
+		$brand = preg_replace( '/[^a-z]/', '', strtolower( (string) $brand ) );
+		$map   = array(
+			'diners'     => 1,
+			'master'     => 2,
+			'visa'       => 3,
+			'amex'       => 5,
+			'american'   => 5,
+			'hiper'      => 6,
+			'aura'       => 7,
+		);
+		foreach ( $map as $needle => $code ) {
+			if ( false !== strpos( $brand, $needle ) ) {
+				return $code;
+			}
+		}
+		return 4;
+	}
+
+	private static function type( $method ) {
+		if ( in_array( $method, (array) Options::get( 'card_methods', array() ), true ) ) {
+			return self::CREDIT_CARD;
+		}
+		return self::TYPES[ $method ] ?? self::OTHER;
+	}
+
+	/** Solo campos permitidos. Nunca deja pasar un número completo ni el CVV. */
+	private static function clean( array $data ) {
+		$allowed = array( 'Date', 'Amount', 'Type', 'QtyInstallments', 'CardBin', 'CardEndNumber', 'CardType', 'CardExpirationDate', 'CardHolderName', 'Nsu' );
+		$data    = array_intersect_key( $data, array_flip( $allowed ) );
+		if ( isset( $data['CardBin'] ) ) {
+			$data['CardBin'] = substr( preg_replace( '/\D/', '', (string) $data['CardBin'] ), 0, 6 );
+		}
+		if ( isset( $data['CardEndNumber'] ) ) {
+			$data['CardEndNumber'] = substr( preg_replace( '/\D/', '', (string) $data['CardEndNumber'] ), -4 );
+		}
+		return array_filter(
+			$data,
+			static function ( $value ) {
+				return null !== $value && '' !== $value;
+			}
+		);
+	}
+}
