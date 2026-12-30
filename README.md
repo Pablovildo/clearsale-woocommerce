@@ -1,5 +1,7 @@
 # Antifraude ClearSale para WooCommerce
 
+**Guía completa · Complete guide · Guia completo:** [Español](https://github.com/Pablovildo/clearsale-woocommerce/blob/main/docs/guia.es.md) · [English](https://github.com/Pablovildo/clearsale-woocommerce/blob/main/docs/guide.en.md) · [Português](https://github.com/Pablovildo/clearsale-woocommerce/blob/main/docs/guia.pt-BR.md)
+
 Plugin de WooCommerce que envía los pedidos a ClearSale para el análisis de fraude y aplica su decisión en la tienda. Es un proyecto independiente, no un producto oficial de ClearSale ni de Payway.
 
 **Estado: 0.1.1, en desarrollo.** Probado con el sandbox de ClearSale y con una pasarela que imita a Payway. Falta probar el webhook desde ClearSale y el plugin real de Payway: no usar en producción.
