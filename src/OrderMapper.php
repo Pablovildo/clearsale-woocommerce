@@ -25,7 +25,8 @@ final class OrderMapper {
 	public static function find( $reference ) {
 		$prefix = Options::get( 'reference_prefix' );
 		if ( '' !== $prefix ) {
-			if ( 0 !== strpos( $reference, $prefix ) ) {
+			// ClearSale devuelve el ID en mayúsculas.
+			if ( 0 !== stripos( $reference, $prefix ) ) {
 				return null;
 			}
 			$reference = substr( $reference, strlen( $prefix ) );
@@ -58,11 +59,11 @@ final class OrderMapper {
 			);
 		}
 
+		// ClearSale responde error 500 si recibe un nombre que no conoce.
 		$custom = array();
 		$fields = array(
 			'GATEWAY'        => $order->get_payment_method(),
 			'TRANSACTION_ID' => $order->get_transaction_id(),
-			'ORDER_NUMBER'   => $order->get_order_number(),
 		);
 		foreach ( $fields as $name => $value ) {
 			if ( '' !== (string) $value ) {
@@ -84,6 +85,7 @@ final class OrderMapper {
 			'Currency'      => $order->get_currency(),
 			'IP'            => $order->get_customer_ip_address(),
 			'Origin'        => 'Website',
+			'Obs'           => 'WooCommerce #' . $order->get_order_number(),
 			'Payments'      => array( PaymentData::build( $order ) ),
 			'BillingData'   => self::person( $order, 'billing' ),
 			'ShippingData'  => self::person( $order, $order->has_shipping_address() ? 'shipping' : 'billing' ),

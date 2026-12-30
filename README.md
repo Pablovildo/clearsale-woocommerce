@@ -2,7 +2,7 @@
 
 Plugin de WooCommerce que envía los pedidos a ClearSale para el análisis de fraude y aplica su decisión en la tienda. Es un proyecto independiente, no un producto oficial de ClearSale ni de Payway.
 
-**Estado: 0.1.0, en desarrollo.** Probado con respuestas simuladas de ClearSale. Todavía no se probó con el sandbox real ni con cobros reales de Payway: no usar en producción.
+**Estado: 0.1.1, en desarrollo.** Probado con el sandbox de ClearSale y con una pasarela que imita a Payway. Falta probar el webhook desde ClearSale y el plugin real de Payway: no usar en producción.
 
 ## Qué hace
 

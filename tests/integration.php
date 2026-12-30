@@ -201,6 +201,7 @@ check( 'datos de la tarjeta', $pay, array( 'CardBin' => '450799', 'CardEndNumber
 check( 'DNI', $data['BillingData']['LegalDocument'], '30123456' );
 check( 'teléfono', $data['BillingData']['Phones'][0], array( 'Type' => 0, 'AreaCode' => '11', 'Number' => '23456789', 'CountryCode' => '54' ) );
 check( 'no inventa género ni nacimiento', isset( $data['BillingData']['Gender'] ) || isset( $data['BillingData']['BirthDate'] ), false );
+check( 'solo campos personalizados que ClearSale conoce', array_column( $data['CustomFields'], 'Name' ), array( 'GATEWAY', 'TRANSACTION_ID' ) );
 check( 'gateway y transacción', array_column( $data['CustomFields'], 'Value', 'Name' )['TRANSACTION_ID'], '998877' );
 check( 'borra titular y DNI después de enviar', meta( $id, '_csfw_payway_card' ), '' );
 
@@ -287,6 +288,7 @@ $replies = array( 'RPA' );
 run( 'csfw_submit_order', $id );
 check( 'modo pasivo no cambia el estado', array( status( $id ), meta( $id, '_csfw_status' ) ), array( 'processing', 'RPA' ) );
 check( 'prefijo', OrderMapper::find( 'AR-' . $id )->get_id(), $id );
+check( 'prefijo en otra capitalización', OrderMapper::find( 'ar-' . $id )->get_id(), $id );
 check( 'sin prefijo no encuentra', OrderMapper::find( (string) $id ), null );
 
 settings( array( 'enabled' => 'no', 'api_key' => '' ) );

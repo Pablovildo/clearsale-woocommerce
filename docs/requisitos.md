@@ -4,7 +4,7 @@ Objetivo: que ClearSale reciba datos completos y correctos, porque de ellos depe
 
 ## Contexto
 
-- País: Argentina. Pasarela: Payway (ex Decidir), ID `payway_gateway`.
+- País: Argentina. `AnalysisLocation`: `USA`. Pasarela: Payway (ex Decidir), ID `payway_gateway`.
 
 ## Decisiones tomadas
 
@@ -18,15 +18,15 @@ Objetivo: que ClearSale reciba datos completos y correctos, porque de ellos depe
 
 ## Confirmar con ClearSale
 
-1. `AnalysisLocation` que corresponde a una cuenta de Argentina: la documentación solo lista `USA` y `BRA`.
-2. Servidor de producción: `integration.clear.sale` o `integration.clearsale.com.br`.
-3. `APP_ID` del fingerprint, y si `fp.js` y `cs.js` siguen siendo los scripts vigentes.
-4. Reintentos del webhook y alta de su URL.
-5. Formato de provincia, país y tarjetas de débito.
+1. Servidor de producción: `integration.clear.sale` o `integration.clearsale.com.br`.
+2. `APP_ID` del fingerprint, y si `fp.js` y `cs.js` siguen siendo los scripts vigentes.
+3. Reintentos del webhook y alta de su URL.
+4. Formato de provincia, país y tarjetas de débito.
 
 ## Próximos pasos
 
-- [ ] Prueba con el sandbox de ClearSale.
+- [x] Envío, consulta y fingerprint con el sandbox de ClearSale.
+- [ ] Webhook enviado por ClearSale a un staging público.
 - [ ] Prueba con el plugin real de Payway en modo de prueba, con y sin 3DS.
 - [ ] Reembolso opcional al rechazar.
 - [ ] Informar a ClearSale cancelaciones y contracargos (`updatestatus`).
