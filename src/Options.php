@@ -20,6 +20,18 @@ final class Options {
 		'client_secret' => 'CSFW_CLIENT_SECRET',
 	);
 
+	/**
+	 * Pasarelas que no entregan los datos de tarjeta que ClearSale necesita.
+	 *
+	 * El plugin de Getnet Argentina cobra en la página de Getnet y su API no documenta esos datos.
+	 */
+	const EXCLUDED_METHODS = array( 'getnet_gateway' );
+
+	/** Medios de pago a analizar, sin los excluidos. */
+	public static function methods() {
+		return array_diff( (array) self::get( 'methods', array() ), self::EXCLUDED_METHODS );
+	}
+
 	public static function get( $key, $fallback = '' ) {
 		if ( isset( self::CONSTANTS[ $key ] ) && defined( self::CONSTANTS[ $key ] ) ) {
 			return (string) constant( self::CONSTANTS[ $key ] );

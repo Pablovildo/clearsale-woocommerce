@@ -80,7 +80,7 @@ final class Analysis {
 		// Sin sesión no pasó por el checkout con el plugin activo: importados, panel o pedidos viejos.
 		$should = '' !== (string) $order->get_meta( self::META_SESSION )
 			&& '' === (string) $order->get_meta( self::META_STATE )
-			&& in_array( $order->get_payment_method(), (array) Options::get( 'methods', array() ), true );
+			&& in_array( $order->get_payment_method(), Options::methods(), true );
 
 		/**
 		 * Decide si un pedido se analiza.

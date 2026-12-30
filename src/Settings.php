@@ -40,6 +40,9 @@ class Settings extends \WC_Integration {
 	public function init_form_fields() {
 		$gateways = array();
 		foreach ( WC()->payment_gateways()->payment_gateways() as $gateway ) {
+			if ( in_array( $gateway->id, Options::EXCLUDED_METHODS, true ) ) {
+				continue;
+			}
 			$gateways[ $gateway->id ] = wp_strip_all_tags( $gateway->get_method_title() ) . ' (' . $gateway->id . ')';
 		}
 		$statuses = array();
@@ -91,11 +94,12 @@ class Settings extends \WC_Integration {
 				'description' => __( 'La que ClearSale asignó a tu cuenta.', 'clearsale-woocommerce' ),
 			),
 			'methods'           => array(
-				'title'   => __( 'Medios de pago a analizar', 'clearsale-woocommerce' ),
-				'type'    => 'multiselect',
-				'class'   => 'wc-enhanced-select',
-				'default' => array( Gateways\Payway::ID, Gateways\Fiserv::ID, Gateways\Getnet::ID ),
-				'options' => $gateways,
+				'title'       => __( 'Medios de pago a analizar', 'clearsale-woocommerce' ),
+				'type'        => 'multiselect',
+				'class'       => 'wc-enhanced-select',
+				'default'     => array( Gateways\Payway::ID, Gateways\Fiserv::ID ),
+				'options'     => $gateways,
+				'description' => __( 'Getnet Argentina no aparece porque no entrega los datos de tarjeta que ClearSale necesita.', 'clearsale-woocommerce' ),
 			),
 			'card_methods'      => array(
 				'title'       => __( 'Medios que cobran con tarjeta', 'clearsale-woocommerce' ),
@@ -142,7 +146,7 @@ class Settings extends \WC_Integration {
 			'document_meta_key' => array(
 				'title'       => __( 'Campo del documento', 'clearsale-woocommerce' ),
 				'type'        => 'text',
-				'description' => __( 'Metadato del pedido con el documento del comprador, por ejemplo _billing_dni. Con Payway es opcional: se usa el DNI del titular. Fiserv y Getnet no lo piden.', 'clearsale-woocommerce' ),
+				'description' => __( 'Metadato del pedido con el documento del comprador, por ejemplo _billing_dni. Con Payway es opcional: se usa el DNI del titular. Fiserv no lo pide.', 'clearsale-woocommerce' ),
 			),
 			'reference_prefix'  => array(
 				'title'       => __( 'Prefijo del pedido', 'clearsale-woocommerce' ),
@@ -193,7 +197,7 @@ class Settings extends \WC_Integration {
 		if ( ! Options::is_ready() ) {
 			return;
 		}
-		if ( ! Options::get( 'methods', array() ) ) {
+		if ( ! Options::methods() ) {
 			\WC_Admin_Settings::add_error( __( 'ClearSale: elige al menos un medio de pago a analizar.', 'clearsale-woocommerce' ) );
 		}
 		try {

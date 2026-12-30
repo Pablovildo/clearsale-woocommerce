@@ -2,7 +2,7 @@
 
 [Español](guia.es.md) · [English](guide.en.md) · **Português**
 
-Versão documentada: 0.3.0. Última atualização: 30 de dezembro de 2026.
+Versão documentada: 0.4.0. Última atualização: 30 de dezembro de 2026.
 
 ## 1. Resumo
 
@@ -10,7 +10,7 @@ Este plugin conecta uma loja WooCommerce à ClearSale. Ele envia cada pedido pag
 
 **Status:** pronto para validação por uma equipe técnica. **Ainda não deve ser usado em produção**, porque faltam os testes da [seção 9](#9-o-que-foi-testado-e-o-que-falta).
 
-É um projeto independente. Não é um produto oficial da ClearSale, da Payway, da Fiserv nem da Getnet.
+É um projeto independente. Não é um produto oficial da ClearSale, da Payway nem da Fiserv.
 
 ## 2. Por que foi criado
 
@@ -21,18 +21,18 @@ A qualidade da análise depende dos dados que a ClearSale recebe. O objetivo pri
 - Totais que respeitam quantidades, descontos e impostos.
 - Dados reais do comprador. Se falta um dado opcional, ele é omitido, não inventado.
 
-O plugin foi escrito do zero, sem reutilizar código de outros plugins da ClearSale. Os casos de uso atuais são da Argentina: os gateways [Payway, Fiserv e Getnet](#12-gateways-da-argentina).
+O plugin foi escrito do zero, sem reutilizar código de outros plugins da ClearSale. Os casos de uso atuais são da Argentina: os gateways [Payway e Fiserv](#12-gateways-da-argentina). A Getnet está [excluída](#getnet-não-é-viável-para-a-clearsale).
 
 ## 3. Como funciona
 
 1. **O cliente navega.** O plugin carrega os scripts da ClearSale e cria um identificador de sessão no cookie `csfw_sid`.
-2. **O cliente paga.** O plugin salva a sessão no pedido e, se o pagamento é com Payway ou Fiserv, os dados permitidos do cartão. Com a Fiserv, a maioria chega na confirmação do pagamento. A Getnet não fornece dados do cartão.
+2. **O cliente paga.** O plugin salva a sessão no pedido e, se o pagamento é com Payway ou Fiserv, os dados permitidos do cartão. Com a Fiserv, a maioria chega na confirmação do pagamento.
 3. **O pagamento é confirmado.** O pedido passa para "Processando" ou "Concluído" e o envio é agendado para 30 segundos depois. Essa pausa permite que o gateway termine de salvar os dados.
 4. **O pedido é enviado.** Fora do modo passivo, ele fica no status "En análisis de fraude" (Em análise de fraude).
 5. **A ClearSale decide.** A resposta chega por webhook. Como reserva, o plugin consulta após 5, 10, 15 e 30 minutos e, depois, a cada hora por cerca de sete dias.
 6. **O plugin aplica a decisão.** Ele muda o status do pedido e adiciona uma nota.
 
-A análise ocorre **depois da cobrança**, porque os plugins da Payway, da Fiserv e da Getnet cobram e confirmam em uma única etapa.
+A análise ocorre **depois da cobrança**, porque os plugins da Payway e da Fiserv cobram e confirmam em uma única etapa.
 
 ### Resultado conforme a resposta da ClearSale
 
@@ -82,12 +82,12 @@ A tela do plugin está apenas em espanhol. Por isso, a tabela mostra cada rótul
 | ApiKey, ClientID, ClientSecret | Credenciais da ClearSale | Vazio |
 | APP_ID del fingerprint (APP_ID do fingerprint) | Identificador usado pelos scripts | Primeiros 10 caracteres do ClientID |
 | Región de análisis (Região de análise) | `USA` ou `BRA`. A conta usada nos testes da Argentina funciona com `USA` | `USA` |
-| Medios de pago a analizar (Meios de pagamento a analisar) | Gateways cujos pedidos são enviados | Payway, Fiserv e Getnet |
+| Medios de pago a analizar (Meios de pagamento a analisar) | Gateways cujos pedidos são enviados | Payway e Fiserv |
 | Medios que cobran con tarjeta (Meios que cobram com cartão) | Gateways informados como cartão mesmo que não salvem os dados | Nenhum |
 | Estados que inician el análisis (Status que iniciam a análise) | Quando o pedido é enviado | Processando e Concluído |
 | Modo pasivo (Modo passivo) | Registra sem alterar pedidos | Sim |
 | Estado: en análisis, aprobado, rechazado (Status: em análise, aprovado, reprovado) | Status aplicados pelo plugin | Próprios; ao aprovar, o anterior |
-| Campo del documento (Campo do documento) | Metadado com o documento do comprador | Vazio; com Payway, usa-se o DNI do titular. Convém preenchê-lo com a Fiserv ou a Getnet |
+| Campo del documento (Campo do documento) | Metadado com o documento do comprador | Vazio; com Payway, usa-se o DNI do titular. Convém preenchê-lo com a Fiserv |
 | Prefijo del pedido (Prefixo do pedido) | Diferencia lojas que compartilham a conta | Vazio |
 
 As credenciais também podem ser definidas no `wp-config.php` com `CSFW_API_KEY`, `CSFW_CLIENT_ID` e `CSFW_CLIENT_SECRET`.
@@ -128,7 +128,6 @@ Se o site tiver senha de servidor ou firewall, é preciso liberar o caminho `/wp
 | Produtos | ID, nome, preço cobrado, quantidade e categoria |
 | Pagamento | Tipo, data, valor, gateway e número da transação |
 | Cartão (Payway e Fiserv) | BIN, últimos 4 dígitos, titular, validade, bandeira, parcelas e ticket, conforme o que o gateway fornecer |
-| Pagamento (Getnet) | Tipo cartão e número de referência |
 | Dispositivo | Identificador de sessão do fingerprint |
 
 Detalhes importantes:
@@ -176,7 +175,6 @@ Testes realizados em 30 de dezembro de 2026 com WordPress 7.2 e WooCommerce 11.4
 | Webhook | Testado apenas com chamadas próprias |
 | Payway | Testado apenas com um gateway que a imita |
 | Fiserv | Testado com seu plugin real 2.1 e o sandbox da ClearSale. A página de pagamento e as respostas da Fiserv foram simuladas |
-| Getnet | Testado com seu plugin real 0.1.5 e o sandbox da ClearSale. A página de pagamento e as respostas da Getnet foram simuladas |
 | Produção | Não testado |
 | Versões mínimas de PHP, WordPress e WooCommerce | Não testado |
 
@@ -188,7 +186,6 @@ O sandbox revelou um erro da versão 0.1.0, já corrigido: a ClearSale rejeita c
 - [ ] Compra com o plugin real da Payway, sem 3DS.
 - [ ] Compra com o plugin real da Payway, com 3DS.
 - [ ] Compra com o ambiente de testes da Fiserv, com e sem 3DS.
-- [ ] Compra com uma conta da Getnet: o pedido é aprovado e a referência chega à ClearSale.
 - [ ] A Fiserv informa BIN, validade, titular e parcelas em sua confirmação para a Argentina.
 - [ ] Compra parcelada: a ClearSale recebe a quantidade correta.
 - [ ] Pagamento recusado: não é enviado e os dados do cartão são apagados.
@@ -200,9 +197,9 @@ O sandbox revelou um erro da versão 0.1.0, já corrigido: a ClearSale rejeita c
 
 ## 10. Se for substituir outro plugin da ClearSale
 
-- **Gateways:** só a Payway, a Fiserv e a Getnet têm um adaptador próprio. Os demais podem enviar menos dados de cartão até que o seu seja adicionado.
+- **Gateways:** só a Payway e a Fiserv têm um adaptador próprio. Os demais podem enviar menos dados de cartão até que o seu seja adicionado. A Getnet está [excluída](#getnet-não-é-viável-para-a-clearsale).
 - **Migração:** a configuração e as análises em andamento não são importadas. Convém resolver as pendências antes da troca.
-- **Página de pagamento em blocos:** os pedidos são enviados, mas sem os dados de cartão da Payway. Os plugins da Fiserv e da Getnet usam a página clássica.
+- **Página de pagamento em blocos:** os pedidos são enviados, mas sem os dados de cartão da Payway. O plugin da Fiserv usa a página clássica.
 - **Idioma:** a tela e as notas estão apenas em espanhol. Os textos estão preparados para tradução.
 - **Titularidade:** é preciso definir nome, marca, suporte e manutenção.
 
@@ -216,7 +213,7 @@ Ordem recomendada: validar em um site de testes, ativar em modo passivo em uma l
 | `src/OrderMapper.php` | Converte o pedido para o formato da ClearSale |
 | `src/PaymentData.php` | Dados de pagamento permitidos |
 | `src/Gateways/CardGateway.php` | Base comum para novos adaptadores |
-| `src/Gateways/Payway.php`, `src/Gateways/Fiserv.php`, `src/Gateways/Getnet.php` | Adaptadores da Payway, da Fiserv e da Getnet |
+| `src/Gateways/Payway.php`, `src/Gateways/Fiserv.php` | Adaptadores da Payway e da Fiserv |
 | `src/Client.php` | Comunicação com a API |
 | `src/Webhook.php` | Recebimento de decisões |
 | `src/Fingerprint.php`, `assets/fingerprint.js` | Scripts e sessão do dispositivo |
@@ -243,15 +240,15 @@ Mais detalhes, em espanhol: [API da ClearSale](api-clearsale.md) e [requisitos e
 
 ## 12. Gateways da Argentina
 
-| | Payway | Fiserv | Getnet |
-|---|---|---|---|
-| Plugin compatível | `payway-ar/plugin-woocommerce` e sua versão comunitária | [Fiserv - WooCommerce Gateway](https://www.fiserv.com.mx/plugins/) 2.1 | [Getnet Argentina para WooCommerce](https://wordpress.org/plugins/integrar-getnet-con-woo/) 0.1.5 |
-| ID no WooCommerce | `payway_gateway` | `spyr_firstdata_gateway` | `getnet_gateway` |
-| Onde o cliente paga | Na loja | Na página da Fiserv | Na página da Getnet |
-| BIN, últimos 4 dígitos, validade e bandeira | Sim | Sim, na confirmação do pagamento | Não |
-| Titular | Sim | Só se a Fiserv informar um nome diferente do de cobrança | Não |
-| Documento | DNI do titular | Não é solicitado: é preciso configurar "Campo del documento" | Não é fornecido: é preciso configurar "Campo del documento" |
-| Parcelas | Sim | Sim | Não |
+| | Payway | Fiserv |
+|---|---|---|
+| Plugin compatível | `payway-ar/plugin-woocommerce` e sua versão comunitária | [Fiserv - WooCommerce Gateway](https://www.fiserv.com.mx/plugins/) 2.1 |
+| ID no WooCommerce | `payway_gateway` | `spyr_firstdata_gateway` |
+| Onde o cliente paga | Na loja | Na página da Fiserv |
+| BIN, últimos 4 dígitos, validade e bandeira | Sim | Sim, na confirmação do pagamento |
+| Titular | Sim | Só se a Fiserv informar um nome diferente do de cobrança |
+| Documento | DNI do titular | Não é solicitado: é preciso configurar "Campo del documento" |
+| Parcelas | Sim | Sim |
 
 ### Caso de uso: Fiserv
 
@@ -276,18 +273,19 @@ Detalhes:
 - Os meios locais sem cartão são enviados como "outro meio de pagamento".
 - O plugin global "Fiserv Checkout for WooCommerce", publicado no WordPress.org, é outro produto e não tem adaptador. Seus pedidos podem ser enviados, mas sem dados de cartão.
 
-### Caso de uso: Getnet
+### Getnet não é viável para a ClearSale
 
-1. O cliente escolhe a Getnet e paga na página da Getnet. A loja não vê o cartão.
-2. A Getnet avisa a loja. O plugin dela consulta o status do pagamento antes de aprovar o pedido.
-3. O plugin da ClearSale obtém a referência do pagamento aprovado **dessa consulta**, não do aviso, porque o aviso não é assinado.
-4. O pedido é enviado à ClearSale como pagamento com cartão, com a referência e com os dados habituais do comprador, da entrega, dos produtos e do dispositivo.
+**A Getnet Argentina está excluída desta integração.** Com seu plugin atual não é possível obter os dados do cartão, de que a ClearSale precisa para uma boa análise.
 
-**Limite importante:** a API usada pela Getnet não documenta BIN, últimos dígitos, titular, validade nem parcelas. A ClearSale analisa esses pedidos com menos informações que os da Payway ou da Fiserv. A [documentação pública dessa API](https://docs.sipago.coop/docs/API%20Cobros/EstadoOrden) é da SiPago, outra marca da mesma plataforma (Geopagos). É preciso confirmar com a Getnet se ela pode informar esses dados.
+O [Getnet Argentina para WooCommerce](https://wordpress.org/plugins/integrar-getnet-con-woo/) 0.1.5 foi avaliado em dezembro de 2026:
 
-### Configuração com a Getnet
+- **O cliente não digita o cartão na loja.** Ele paga na página da Getnet, que está em outro domínio, e o navegador impede que a loja leia o que é digitado ali.
+- **A Getnet não documenta esses dados em sua resposta.** A API que ela usa só descreve o status, o código de autorização e a referência do pagamento. Não constam BIN, últimos 4 dígitos, titular, validade nem parcelas. Isso vem da [documentação pública](https://docs.sipago.coop/docs/API%20Cobros/EstadoOrden) da SiPago, outra marca da mesma plataforma (Geopagos), porque não foi encontrada uma da Getnet Argentina.
+- **Pedir o cartão na loja antes de ir para a Getnet não é uma alternativa.** O cliente o digitaria duas vezes e a loja assumiria obrigações de segurança PCI muito maiores.
 
-1. Instale o plugin da Getnet e informe o Client ID e o Client Secret de produção. O plugin não tem modo de teste.
-2. Verifique se a Getnet consegue acessar `https://SEU-DOMINIO/?wc-api=getnet`.
-3. Nas configurações da ClearSale, adicione a Getnet a "Medios de pago a analizar" (Meios de pagamento a analisar). **Ao atualizar de uma versão anterior, ela não é adicionada automaticamente.**
-4. Peça o DNI no checkout e informe seu metadado em "Campo del documento" (Campo do documento). Com a Getnet isso é especialmente importante, porque compensa parte dos dados que faltam.
+Na prática:
+
+- A Getnet não aparece em "Medios de pago a analizar" (Meios de pagamento a analisar). Seus pedidos não são enviados à ClearSale, nem automática nem manualmente.
+- A loja pode continuar cobrando com a Getnet, mas **esses pedidos não têm análise de fraude da ClearSale**.
+
+A decisão pode ser revista se a Getnet passar a informar BIN, últimos 4 dígitos, titular e parcelas por sua API ou seu webhook.

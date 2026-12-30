@@ -353,44 +353,11 @@ check( 'pago fallido: no se envía y se borran los datos', array( meta( $id, '_c
 $extra_post = array();
 delete_option( 'woocommerce_multiple_paymet_gateway' );
 
-echo "Getnet\n";
-/** Notificación de Getnet: su plugin consulta el pago antes de confirmarlo. */
-function getnet( $id, array $reply, $url = 'https://api.globalgetnet.com.ar/api/v2/orders/abc' ) {
-	remove_all_actions( 'woocommerce_api_getnet' );
-	add_action(
-		'woocommerce_api_getnet',
-		static function () use ( $id, $reply, $url ) {
-			apply_filters( 'http_response', array( 'body' => wp_json_encode( $reply ), 'response' => array( 'code' => 200 ) ), array(), $url );
-			( new WC_Order( $id ) )->payment_complete();
-		}
-	);
-	do_action( 'woocommerce_api_getnet' );
-}
-$getnet   = 'getnet_gateway';
-$denied   = array( 'reference_number' => 'NO', 'status' => 'DENIED' );
-$approved = array( 'reference_number' => '62d6c4784212b', 'status' => 'APPROVED' );
-$expected = array( 'Nsu' => '62d6c4784212b', 'Type' => 1 );
-
-$id = checkout( $getnet, $sid, false );
-getnet( $id, array( 'status' => 'SUCCESS', 'payment' => null, 'payments' => array( $approved, $denied ) ) );
-check( 'se encola al confirmar', meta( $id, '_csfw_state' ), 'queued' );
-run( 'csfw_submit_order', $id );
-check( 'tarjeta y referencia del pago aprobado', sent_card( $requests ), $expected );
-getnet( $id, array( 'status' => 'SUCCESS', 'payment' => $approved ) );
-check( 'borra la referencia; un aviso repetido no la guarda', meta( $id, '_csfw_getnet_payment' ), '' );
-
-$id = checkout( $getnet, $sid, false );
-getnet( $id, array( 'data' => array( 'attributes' => array( 'status' => 'SUCCESS', 'payment' => $approved ) ) ) );
-run( 'csfw_submit_order', $id );
-check( 'formato JSON:API', sent_card( $requests ), $expected );
-
-$id = checkout( $getnet, $sid, false );
-getnet( $id, array( 'payment' => $approved ), 'https://otro.example/api/v2/orders/abc' );
-run( 'csfw_submit_order', $id );
-check( 'sin respuesta de Getnet: solo tarjeta', sent_card( $requests ), array( 'Type' => 1 ) );
-
 echo "Alcance\n";
 check( 'otro medio de pago no se analiza', meta( checkout( 'bacs' ), '_csfw_state' ), '' );
+$id = checkout( 'getnet_gateway' );
+check( 'Getnet está excluido aunque figure en los ajustes', meta( $id, '_csfw_state' ), '' );
+check( 'Getnet no se puede enviar a mano; los demás sí', array( isset( \CSFW\OrderAdmin::add_action( array(), wc_get_order( $id ) )['csfw_refresh'] ), isset( \CSFW\OrderAdmin::add_action( array(), wc_get_order( checkout() ) )['csfw_refresh'] ) ), array( false, true ) );
 $old = new WC_Order();
 $old->set_payment_method( 'payway_gateway' );
 $old->save();

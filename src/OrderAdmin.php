@@ -13,7 +13,7 @@ final class OrderAdmin {
 
 	public static function init() {
 		add_action( 'woocommerce_admin_order_data_after_order_details', array( __CLASS__, 'render' ) );
-		add_filter( 'woocommerce_order_actions', array( __CLASS__, 'add_action' ) );
+		add_filter( 'woocommerce_order_actions', array( __CLASS__, 'add_action' ), 10, 2 );
 		add_action( 'woocommerce_order_action_csfw_refresh', array( __CLASS__, 'refresh' ) );
 	}
 
@@ -39,8 +39,9 @@ final class OrderAdmin {
 		echo '<p class="form-field form-field-wide"><strong>ClearSale:</strong> ' . esc_html( $text ) . '</p>';
 	}
 
-	public static function add_action( $actions ) {
-		if ( Options::is_ready() ) {
+	public static function add_action( $actions, $order = null ) {
+		$excluded = $order instanceof \WC_Order && in_array( $order->get_payment_method(), Options::EXCLUDED_METHODS, true );
+		if ( Options::is_ready() && ! $excluded ) {
 			$actions['csfw_refresh'] = __( 'Enviar a ClearSale o actualizar', 'clearsale-woocommerce' );
 		}
 		return $actions;

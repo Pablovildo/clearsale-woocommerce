@@ -40,7 +40,7 @@ abstract class CardGateway {
 	}
 
 	protected static function is_analyzed() {
-		return in_array( static::ID, (array) \CSFW\Options::get( 'methods', array() ), true );
+		return in_array( static::ID, \CSFW\Options::methods(), true );
 	}
 
 	protected static function card( $order ) {

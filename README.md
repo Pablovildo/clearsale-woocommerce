@@ -2,14 +2,14 @@
 
 **Guía completa · Complete guide · Guia completo:** [Español](https://github.com/Pablovildo/clearsale-woocommerce/blob/main/docs/guia.es.md) · [English](https://github.com/Pablovildo/clearsale-woocommerce/blob/main/docs/guide.en.md) · [Português](https://github.com/Pablovildo/clearsale-woocommerce/blob/main/docs/guia.pt-BR.md)
 
-Plugin de WooCommerce que envía los pedidos a ClearSale para el análisis de fraude y aplica su decisión en la tienda. Es un proyecto independiente, no un producto oficial de ClearSale, Payway, Fiserv ni Getnet.
+Plugin de WooCommerce que envía los pedidos a ClearSale para el análisis de fraude y aplica su decisión en la tienda. Es un proyecto independiente, no un producto oficial de ClearSale, Payway ni Fiserv.
 
-**Estado: 0.3.0, en desarrollo.** Probado con el sandbox de ClearSale, los plugins reales de Fiserv y Getnet con respuestas simuladas y una pasarela que imita a Payway. Faltan el webhook desde ClearSale y cobros de prueba reales: no usar en producción.
+**Estado: 0.4.0, en desarrollo.** Probado con el sandbox de ClearSale, el plugin real de Fiserv con respuestas simuladas y una pasarela que imita a Payway. Faltan el webhook desde ClearSale y cobros de prueba reales: no usar en producción.
 
 ## Qué hace
 
 - Carga el fingerprint y el mapper en la tienda, y envía el mismo `SessionID` con el pedido.
-- Envía BIN, últimos 4 dígitos, titular, vencimiento, marca, cuotas y DNI de los pagos con Payway Argentina, y los datos equivalentes que informa Fiserv. Getnet Argentina solo entrega la referencia del pago. Nunca lee el número completo ni el CVV.
+- Envía BIN, últimos 4 dígitos, titular, vencimiento, marca, cuotas y DNI de los pagos con Payway Argentina, y los datos equivalentes que informa Fiserv. [Getnet Argentina está excluida](docs/guia.es.md#getnet-no-es-viable-para-clearsale) porque no entrega datos de la tarjeta. Nunca lee el número completo ni el CVV.
 - Retiene el pedido mientras no hay decisión y reintenta si ClearSale no responde.
 - Recibe la decisión por webhook, con una consulta periódica de respaldo.
 - No pisa cambios de estado hechos a mano ni reembolsa por su cuenta.
