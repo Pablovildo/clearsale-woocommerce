@@ -3,7 +3,7 @@
  * Plugin Name:          Antifraude ClearSale para WooCommerce
  * Plugin URI:           https://github.com/Pablovildo/clearsale-woocommerce
  * Description:          Envía los pedidos a ClearSale para el análisis de fraude y aplica su decisión en la tienda. Plugin independiente, no oficial.
- * Version:              0.7.0
+ * Version:              0.7.1
  * Requires at least:    6.5
  * Requires PHP:         7.4
  * Requires Plugins:     woocommerce
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CSFW_VERSION', '0.7.0' );
+define( 'CSFW_VERSION', '0.7.1' );
 define( 'CSFW_FILE', __FILE__ );
 
 spl_autoload_register(

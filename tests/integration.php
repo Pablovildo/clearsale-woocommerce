@@ -491,7 +491,7 @@ check( 'reembolso durante la consulta', status( $id ), 'refunded' );
 $id = checkout();
 during_request( static fn() => by_person( static fn() => wc_get_order( $id )->update_status( 'completed' ) ) );
 $replies = array( 'RPA' );
-run( 'csfw_submit_order', $id );
+Analysis::submit( $id );
 check( 'completado a mano durante el envío', status( $id ), 'completed' );
 
 settings( array( 'send_statuses' => array( 'on-hold', 'processing' ) ) );
@@ -550,6 +550,138 @@ $order->set_address( array( 'first_name' => 'Luis', 'last_name' => 'Gómez', 'ad
 $data = OrderMapper::map( $order );
 check( 'otra persona recibe: sin el DNI del comprador', array( $data['BillingData']['LegalDocument'], $data['ShippingData']['LegalDocument'] ?? null ), array( '30123456', null ) );
 check( 'fecha de pago con zona horaria', (bool) preg_match( '/[+-]\d\d:\d\d$/', $data['Payments'][0]['Date'] ) );
+
+echo "Retención y decisiones ajenas\n";
+$id = checkout();
+check( 'los avisos a otros sistemas salen después de retener', has_action( 'shutdown', array( Analysis::class, 'hold_new' ) ), 0 );
+Analysis::hold_new();
+check( 'se retiene al terminar la petición, sin esperar a la cola', array( status( $id ), meta( $id, '_csfw_state' ), wc_get_order( $id )->is_download_permitted() ), array( 'csfw-review', 'queued', false ) );
+$replies = array( 'APA' );
+run( 'csfw_submit_order', $id );
+check( 'y vuelve al estado del pago', status( $id ), 'processing' );
+$id = checkout();
+wc_get_order( $id )->update_status( 'failed' );
+Analysis::hold_new();
+check( 'si el pago se cae en la misma petición, no se retiene', status( $id ), 'failed' );
+
+$id      = checkout();
+$replies = array( $exists );
+run( 'csfw_submit_order', $id );
+check( 'aviso sobre un pedido de otra tienda', array( webhook( array( 'ID' => (string) $id, 'Status' => 'APA' ) ), status( $id ) ), array( 409, 'csfw-review' ) );
+$id      = checkout();
+$replies = array( 'ERR' );
+run( 'csfw_submit_order', $id );
+check( 'tras un error de ClearSale, su aviso sí vale', array( webhook( array( 'ID' => (string) $id, 'Status' => 'APA' ) ), status( $id ) ), array( 200, 'processing' ) );
+
+$no_login = static fn( $pre, $args, $url ) => strpos( $url, 'auth/login' ) ? new WP_Error( 'http', 'timeout' ) : $pre;
+delete_transient( 'csfw_token' );
+add_filter( 'pre_http_request', $no_login, 99, 3 );
+$id = checkout();
+run( 'csfw_submit_order', $id );
+remove_filter( 'pre_http_request', $no_login, 99 );
+$replies = array( $exists );
+run( 'csfw_submit_order', $id );
+check( 'sin login no hubo envío: el duplicado es de otra tienda', meta( $id, '_csfw_state' ), 'failed' );
+$id      = checkout();
+$replies = array( array( 429, array( 'Message' => 'x' ) ), $exists );
+run( 'csfw_submit_order', $id );
+run( 'csfw_submit_order', $id );
+check( 'envío no aceptado: el duplicado es de otra tienda', meta( $id, '_csfw_state' ), 'failed' );
+
+$id = checkout();
+run( 'csfw_submit_order', $id );
+wc_get_order( $id )->update_status( 'on-hold' );
+wc_get_order( $id )->update_status( 'processing' );
+check( 'la pasarela lo saca pasando por otro estado: vuelve a la retención', status( $id ), 'csfw-review' );
+by_person( static fn() => wc_get_order( $id )->update_status( 'processing' ) );
+wc_get_order( $id )->update_status( 'completed' );
+check( 'liberado por una persona: sigue su curso', status( $id ), 'completed' );
+
+$id      = checkout();
+$replies = array( 'APA' );
+run( 'csfw_submit_order', $id );
+wc_get_order( $id )->update_status( 'completed' );
+check( 'aprobado: completar no lo vuelve a analizar', array( status( $id ), meta( $id, '_csfw_state' ) ), array( 'completed', 'done' ) );
+wc_get_order( $id )->update_status( 'failed' );
+wc_get_order( $id )->update_status( 'on-hold' );
+wc_get_order( $id )->payment_complete( 'OTRA' );
+Analysis::hold_new();
+check( 'otro pago después de uno aprobado se analiza', array( status( $id ), meta( $id, '_csfw_state' ) ), array( 'csfw-review', 'queued' ) );
+
+$id = checkout( 'payway_gateway', $sid, false );
+wc_get_order( $id )->payment_complete();
+$replies = array( 'APA' );
+run( 'csfw_submit_order', $id );
+by_person( static fn() => wc_get_order( $id )->update_status( 'pending' ) );
+wc_get_order( $id )->payment_complete();
+check( 'segundo pago sin número de transacción se analiza', meta( $id, '_csfw_state' ), 'queued' );
+
+settings( array( 'send_statuses' => array( 'on-hold', 'processing' ) ) );
+$confirm = static fn( $id ) => wc_get_order( $id )->payment_complete( 'COBRO' );
+add_action( 'csfw_test_confirm', $confirm );
+$id = checkout( 'payway_gateway', $sid, false );
+wc_get_order( $id )->update_status( 'on-hold' );
+run( 'csfw_submit_order', $id );
+$action = as_schedule_single_action( time(), 'csfw_test_confirm', array( $id ), 'csfw-test' );
+by_person( static fn() => ActionScheduler::runner()->process_action( $action ) );
+check( 'una tarea que corre con la sesión de un administrador no libera', status( $id ), 'csfw-review' );
+settings( array( 'send_statuses' => array( 'on-hold', 'processing' ), 'status_approved' => 'processing' ) );
+$id = checkout( 'payway_gateway', $sid, false );
+wc_get_order( $id )->update_status( 'on-hold' );
+$replies = array( 'RPA' );
+run( 'csfw_submit_order', $id );
+webhook( array( 'ID' => (string) $id, 'Status' => 'APM' ) );
+check( 'aprobado después de un rechazo: no se da por pagado', status( $id ), 'on-hold' );
+settings();
+
+$id      = checkout( $fiserv, $sid, false );
+$replies = array( 'RPA' );
+fiserv( $id, 'fdnotify' );
+run( 'csfw_submit_order', $id );
+wc_get_order( $id )->update_status( 'failed' );
+wc_get_order( $id )->payment_complete( 'OTRA' );
+check( 'Fiserv: otra transacción no levanta un rechazo', array( status( $id ), meta( $id, '_csfw_state' ) ), array( 'csfw-rejected', 'done' ) );
+
+$id = checkout();
+run( 'csfw_submit_order', $id );
+$first  = wc_get_order( $id );
+wp_cache_flush_runtime();
+$second = wc_get_order( $id );
+$count  = 0;
+$hits   = static function () use ( &$count ) {
+	++$count;
+};
+add_action( 'woocommerce_order_status_processing', $hits );
+Analysis::apply( $first, 'APA', '1' );
+Analysis::apply( $second, 'APA', '1' );
+remove_action( 'woocommerce_order_status_processing', $hits );
+check( 'la misma decisión en dos procesos se aplica una vez', $count, 1 );
+
+echo "Datos del comprador\n";
+$server = $_SERVER;
+$ips    = array(
+	'conexión directa: ignora las cabeceras del comprador' => array( '181.30.1.2', '200.45.10.20', '200.45.10.20', '181.30.1.2' ),
+	'proxy interno: vale la última de la cadena'           => array( '10.0.0.4', '200.45.10.20, 181.30.1.2', '', '181.30.1.2' ),
+	'Cloudflare'                                            => array( '172.70.1.1', '200.45.10.20, 181.30.1.2', '', '181.30.1.2' ),
+	'Cloudflare y proxy interno, con IPv6'                  => array( '127.0.0.1', '2800:810:1::5, 2606:4700:10::1', '', '2800:810:1::5' ),
+	'proxy interno que solo informa X-Real-IP'              => array( '127.0.0.1', '', '181.30.1.2', '181.30.1.2' ),
+	'sin una IP pública: la de WooCommerce'                 => array( '127.0.0.1', '', '', '190.1.2.3' ),
+);
+foreach ( $ips as $name => $ip ) {
+	list( $_SERVER['REMOTE_ADDR'], $_SERVER['HTTP_X_FORWARDED_FOR'], $_SERVER['HTTP_X_REAL_IP'] ) = $ip;
+	check( $name, OrderMapper::map( wc_get_order( checkout() ) )['IP'], $ip[3] );
+}
+$_SERVER = $server;
+$order   = wc_get_order( checkout() );
+$order->set_billing_postcode( 'C1000ABC-LARGO' );
+check( 'código postal largo: se recorta', OrderMapper::map( $order )['BillingData']['Address']['ZipCode'], 'C1000ABC-L' );
+wp_set_current_user( get_users( array( 'role' => 'administrator', 'fields' => 'ID' ) )[0] );
+$shown = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) )->get_data();
+wp_set_current_user( 0 );
+$keys = array_map( static fn( $meta ) => $meta->key, $shown['meta_data'] );
+check( 'la API de WooCommerce no muestra la tarjeta', array( in_array( '_csfw_payway_card', $keys, true ), in_array( '_csfw_state', $keys, true ), meta( $order->get_id(), '_csfw_payway_card' )['last4'] ), array( false, true, '4905' ) );
+do_action( 'wp' );
+check( 'fuera del panel, el estado no habla de fraude', array( wc_get_order_status_name( 'csfw-rejected' ), wc_get_order_status_name( 'csfw-review' ) ), array( 'No aprobado', 'En revisión' ) );
 
 echo "Alcance\n";
 check( 'otro medio de pago no se analiza', meta( checkout( 'bacs' ), '_csfw_state' ), '' );

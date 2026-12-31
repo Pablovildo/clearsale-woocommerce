@@ -4,7 +4,7 @@
 
 Plugin de WooCommerce que envía los pedidos a ClearSale para el análisis de fraude y aplica su decisión en la tienda. Es un proyecto independiente, no un producto oficial de ClearSale, Payway, Fiserv ni Mobbex.
 
-**Estado: 0.7.0, en desarrollo.** Probado con el sandbox de ClearSale, los plugins reales de Fiserv y Mobbex con respuestas simuladas, una pasarela que imita al plugin oficial de Payway y [Payway para WooCommerce](https://github.com/Pablovildo/payway-woocommerce) con cobros en el ambiente de pruebas de Payway. Faltan el webhook desde ClearSale y cobros de prueba con los demás plugins: no usar en producción.
+**Estado: 0.7.1, en desarrollo.** Probado con el sandbox de ClearSale, los plugins reales de Fiserv y Mobbex con respuestas simuladas, una pasarela que imita al plugin oficial de Payway y [Payway para WooCommerce](https://github.com/Pablovildo/payway-woocommerce) con cobros en el ambiente de pruebas de Payway. Faltan el webhook desde ClearSale y cobros de prueba con los demás plugins: no usar en producción.
 
 ## Qué hace
 

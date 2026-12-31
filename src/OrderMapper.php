@@ -40,6 +40,7 @@ final class OrderMapper {
 
 	public static function map( \WC_Order $order ) {
 		$created     = $order->get_date_created();
+		$ip          = (string) $order->get_meta( Analysis::META_IP );
 		$items       = array();
 		$total_items = 0.0;
 
@@ -83,7 +84,7 @@ final class OrderMapper {
 			'TotalOrder'    => round( (float) $order->get_total(), 4 ),
 			'TotalShipping' => round( (float) $order->get_shipping_total() + (float) $order->get_shipping_tax(), 4 ),
 			'Currency'      => $order->get_currency(),
-			'IP'            => $order->get_customer_ip_address(),
+			'IP'            => '' !== $ip ? $ip : $order->get_customer_ip_address(),
 			'Origin'        => 'Website',
 			'Obs'           => 'WooCommerce #' . $order->get_order_number(),
 			'Payments'      => PaymentData::build( $order ),
@@ -117,7 +118,7 @@ final class OrderMapper {
 		$person = array(
 			'ID'            => $order->get_customer_id() ? (string) $order->get_customer_id() : 'guest-' . substr( md5( strtolower( $email ) ), 0, 12 ),
 			'Type'          => 1,
-			'Name'          => '' !== $name ? $name : $address['company'],
+			'Name'          => mb_substr( '' !== $name ? $name : $address['company'], 0, 500 ),
 			'Email'         => $email,
 			/**
 			 * Documento del comprador.
@@ -127,11 +128,11 @@ final class OrderMapper {
 			 */
 			'LegalDocument' => preg_replace( '/[^0-9A-Za-z]/', '', (string) apply_filters( 'csfw_legal_document', '' !== $key ? (string) $order->get_meta( $key ) : '', $order ) ),
 			'Address'       => array(
-				'AddressLine1' => $address['address_1'],
-				'AddressLine2' => $address['address_2'],
-				'City'         => $address['city'],
+				'AddressLine1' => mb_substr( $address['address_1'], 0, 250 ),
+				'AddressLine2' => mb_substr( $address['address_2'], 0, 250 ),
+				'City'         => mb_substr( $address['city'], 0, 150 ),
 				'State'        => '' !== $state ? $state : self::NO_STATE,
-				'ZipCode'      => '' !== $address['postcode'] ? $address['postcode'] : self::NO_ZIP,
+				'ZipCode'      => '' !== $address['postcode'] ? mb_substr( $address['postcode'], 0, 10 ) : self::NO_ZIP,
 				'Country'      => $country,
 			),
 			'Phones'        => Phone::parse( $phone, $country ),

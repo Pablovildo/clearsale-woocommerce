@@ -2,7 +2,7 @@
 
 [Español](guia.es.md) · [English](guide.en.md) · **Português**
 
-Versão documentada: 0.7.0. Última atualização: 30 de dezembro de 2026.
+Versão documentada: 0.7.1. Última atualização: 31 de dezembro de 2026.
 
 ## 1. Resumo
 
@@ -27,8 +27,8 @@ O plugin foi escrito do zero, sem reutilizar código de outros plugins da ClearS
 
 1. **O cliente navega.** O plugin carrega os scripts da ClearSale e cria um identificador de sessão no cookie `csfw_sid`.
 2. **O cliente paga.** O plugin salva a sessão no pedido e, se o pagamento é com Payway ou Fiserv, os dados permitidos do cartão. Com a Fiserv, a maioria chega na confirmação do pagamento. Com a Mobbex, todos.
-3. **O pagamento é confirmado.** O pedido passa para "Processando" ou "Concluído" e o envio é agendado para 30 segundos depois. Essa pausa permite que o gateway termine de salvar os dados.
-4. **O pedido é enviado.** Fora do modo passivo, ele fica no status "En análisis de fraude" (Em análise de fraude).
+3. **O pagamento é confirmado.** O pedido passa para "Processando" ou "Concluído" e fica retido imediatamente como "En análisis de fraude" (Em análise de fraude), exceto no modo passivo.
+4. **O pedido é enviado** cerca de 30 segundos depois. Essa pausa permite que o gateway termine de salvar os dados.
 5. **A ClearSale decide.** A resposta chega por webhook. Como reserva, o plugin consulta aos 5, 15, 30 e 60 minutos e, depois, a cada hora por cerca de sete dias.
 6. **O plugin aplica a decisão.** Ele muda o status do pedido e adiciona uma nota.
 
@@ -47,11 +47,13 @@ A análise ocorre **depois da cobrança**, porque Payway, Fiserv e Mobbex, em su
 ### Regras de segurança operacional
 
 - **Modo passivo:** vem ativado. Registra as decisões sem alterar nenhum pedido.
-- **Alterações manuais:** se uma pessoa muda o status de um pedido retido, o plugin não o sobrescreve. Só uma pessoa pode liberá-lo: se um gateway tentar, o pedido volta à retenção ou à reprovação.
+- **Alterações manuais:** se uma pessoa muda o status de um pedido retido, o plugin não o sobrescreve. Só uma pessoa pode liberá-lo: se um gateway ou uma tarefa agendada tentar, o pedido volta à retenção ou à reprovação.
 - **Outra tentativa de pagamento:** se o pagamento falha e o cliente paga de novo, o pedido é analisado outra vez com os dados novos.
+- **Fiserv:** depois de uma reprovação, outro número de transação não basta para analisar de novo. Uma pessoa precisa revisar o pedido.
+- **Aprovado depois de uma reprovação:** o pedido volta ao status que tinha antes da análise. Verifique se o pagamento continua válido, porque o gateway pode tê-lo anulado.
 - **Reembolsos:** o plugin nunca reembolsa. A decisão é da loja.
 - **A ClearSale não responde:** o plugin tenta de novo após 1, 5, 15, 60, 180, 360 e 720 minutos, cerca de 22 horas no total. Se tudo falhar, o pedido continua retido e recebe uma nota.
-- **Pedidos repetidos:** se a ClearSale já tinha o pedido porque um envio foi interrompido, o plugin consulta o status. Se for de outra loja, avisa que falta o prefixo.
+- **Pedidos repetidos:** se a ClearSale já tinha o pedido porque um envio foi interrompido, o plugin consulta o status. Se for de outra loja, avisa que falta o prefixo e não aceita decisões sobre ele.
 - **Tarefas perdidas:** uma vez por dia são retomados os envios e as consultas que ficaram sem agendamento.
 - **Avisos do WooCommerce:** ao voltar da retenção, o e-mail ao cliente não se repete, mas as ações internas de "Processando" ou "Concluído" são executadas outra vez. Verifique se suas extensões de faturamento ou envio toleram isso.
 
@@ -118,7 +120,7 @@ clearsale-apikey: A_API_KEY_DA_CONTA
 | 400 | Falta o `ID` ou o status não é válido |
 | 401 | A chave está ausente ou incorreta |
 | 404 | O pedido não existe ou não foi analisado |
-| 409 | O pedido ainda está sendo enviado |
+| 409 | O pedido ainda está sendo enviado, ou esta loja não o enviou |
 
 Se o site tiver senha de servidor ou firewall, é preciso liberar o caminho `/wp-json/csfw/`.
 
@@ -138,6 +140,7 @@ Detalhes importantes:
 - **Telefones argentinos:** os prefixos 54, 9, 0 e 15 são removidos e o código de área é separado. Os códigos de quatro dígitos vão junto com o número, porque a ClearSale aceita três.
 - **Documento:** é enviado com os dados de cobrança. Nos de entrega, só se a mesma pessoa receber.
 - **Estado e código postal:** são obrigatórios para a ClearSale. Se faltarem, são enviados `XX` e `00000000`.
+- **IP:** é usado o endereço visto pelo servidor ou pelo último proxy, não o que o comprador pode escrever. A Cloudflare é reconhecida automaticamente. Com outra CDN, configure o servidor para receber o IP real ou use o filtro `csfw_customer_ip`.
 - **Parcelas:** é enviada a quantidade real do plano, não o código interno do gateway.
 - **Pagamentos com vários cartões:** com a Mobbex, cada cartão aprovado é informado com seu valor.
 - **Bandeira do cartão:** se o gateway não a informar, ela é deduzida do BIN.
@@ -148,7 +151,8 @@ Detalhes importantes:
 - Os dados de cartão da Payway e da Fiserv são salvos temporariamente no pedido. São apagados quando a ClearSale o recebe, ou se o pagamento falha, é cancelado ou reembolsado. Se o pedido for abandonado, após sete dias. Também ao desinstalar o plugin.
 - Com a Mobbex, este plugin não salva dados de cartão: lê os que o plugin da Mobbex deixa no pedido. Esses dados, com o número mascarado, permanecem ali porque são da Mobbex.
 - A tela de configurações não mostra os segredos salvos.
-- O cliente vê "En revisión" (Em revisão) ou "No aprobado" (Não aprovado) em sua conta, não a palavra fraude.
+- A API do WooCommerce e seus webhooks não incluem os dados de cartão salvos por este plugin.
+- O cliente vê "En revisión" (Em revisão) ou "No aprobado" (Não aprovado) em sua conta e na página de rastreamento, não a palavra fraude.
 - Os registros e as notas ocultam credenciais e e-mails.
 - A loja deve informar em sua política de privacidade que compartilha dados com a ClearSale.
 - O fingerprint pode aguardar o consentimento de cookies com o filtro `csfw_load_fingerprint`.
@@ -163,13 +167,14 @@ Cada pedido analisado mostra a decisão e, se a ClearSale a informar, a pontuaç
 | Aparece "Sin fingerprint" (Sem fingerprint) | Bloqueadores, consentimento de cookies ou otimizadores de JavaScript |
 | Aparece "No se pudo analizar" (Não foi possível analisar) | A nota do pedido indica o erro. Corrija-o e use a ação manual |
 | A decisão não chega | A URL e a chave do webhook. A consulta periódica deve trazê-la mesmo assim |
+| O pedido continua "Pendiente de envío" (Pendente de envio) | WP-Cron. O pedido fica retido até que as tarefas voltem a ser executadas |
 | Faltam dados do cartão | Se a página de pagamento clássica (exceto com a Mobbex) e um dos plugins da [seção 12](#12-gateways-da-argentina) estão em uso |
 
 **Antes de desativar o plugin**, resolva os pedidos em "En análisis de fraude". A desativação interrompe os envios e as consultas pendentes, e os status próprios deixam de estar disponíveis. Se você o ativar de novo, eles são retomados.
 
 ## 9. O que foi testado e o que falta
 
-Testes realizados em 30 de dezembro de 2026 com WordPress 7.2 e WooCommerce 11.4.2.
+Testes realizados em 30 e 31 de dezembro de 2026 com WordPress 7.2 e WooCommerce 11.4.2.
 
 | Área | Status |
 |---|---|
@@ -224,6 +229,7 @@ Ordem recomendada: validar em um site de testes, ativar em modo passivo em uma l
 | `src/Analysis.php` | Ciclo da análise: envio, novas tentativas, consultas e decisão |
 | `src/OrderMapper.php` | Converte o pedido para o formato da ClearSale |
 | `src/PaymentData.php` | Dados de pagamento permitidos |
+| `src/CustomerIp.php` | IP do comprador |
 | `src/Gateways/CardGateway.php` | Base comum para novos adaptadores |
 | `src/Gateways/Payway.php`, `src/Gateways/Fiserv.php`, `src/Gateways/Mobbex.php` | Adaptadores da Payway, da Fiserv e da Mobbex |
 | `src/Client.php` | Comunicação com a API |

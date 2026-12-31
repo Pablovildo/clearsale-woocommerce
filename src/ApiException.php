@@ -23,6 +23,11 @@ class ApiException extends \RuntimeException {
 		return $this->retryable;
 	}
 
+	/** ClearSale respondió que no tomó el pedido. Sin respuesta, o con un error suyo, no se sabe. */
+	public function is_refused() {
+		return $this->getCode() >= 400 && $this->getCode() < 500 && 408 !== $this->getCode();
+	}
+
 	public function is_duplicate() {
 		return false !== stripos( $this->getMessage(), 'already exists' );
 	}

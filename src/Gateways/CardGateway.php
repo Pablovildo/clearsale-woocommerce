@@ -26,6 +26,25 @@ abstract class CardGateway {
 		}
 		add_action( 'woocommerce_privacy_before_remove_order_personal_data', array( static::class, 'forget' ) );
 		add_action( 'csfw_daily', array( static::class, 'forget_old' ) );
+		// La API de WooCommerce y sus avisos a otros sistemas muestran todos los metadatos del pedido.
+		add_filter( 'woocommerce_rest_prepare_shop_order_object', array( static::class, 'hide' ) );
+	}
+
+	/** Quita los datos de la tarjeta de las respuestas de la API. */
+	public static function hide( $response ) {
+		$data = $response->get_data();
+		if ( ! empty( $data['meta_data'] ) ) {
+			$data['meta_data'] = array_values(
+				array_filter(
+					$data['meta_data'],
+					static function ( $meta ) {
+						return static::META_CARD !== ( is_object( $meta ) ? $meta->key : ( $meta['key'] ?? '' ) );
+					}
+				)
+			);
+			$response->set_data( $data );
+		}
+		return $response;
 	}
 
 	/** Lee del checkout los datos permitidos. El pedido se guarda después. */

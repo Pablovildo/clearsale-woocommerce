@@ -52,7 +52,7 @@ final class OrderStatuses {
 	}
 
 	public static function add_labels( $statuses ) {
-		if ( ! is_admin() && did_action( 'wp' ) && is_account_page() ) {
+		if ( ! is_admin() && did_action( 'wp' ) ) {
 			// El cliente no tiene por qué leer una acusación de fraude.
 			return $statuses + array(
 				'wc-' . self::ANALYZING => __( 'En revisión', 'clearsale-woocommerce' ),

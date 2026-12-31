@@ -48,12 +48,12 @@ final class Webhook {
 		if ( ! $order || '' === (string) $order->get_meta( Analysis::META_STATE ) ) {
 			return new \WP_Error( 'csfw_not_found', 'Pedido no encontrado.', array( 'status' => 404 ) );
 		}
-		if ( Analysis::QUEUED === $order->get_meta( Analysis::META_STATE ) ) {
-			// Todavía se procesa el envío: la consulta periódica recogerá la decisión.
-			return new \WP_Error( 'csfw_busy', 'Pedido en proceso de envío.', array( 'status' => 409 ) );
-		}
 		$score = $body['Score'] ?? '';
-		Analysis::apply( $order, $code, is_scalar( $score ) ? sanitize_text_field( (string) $score ) : '' );
+		if ( ! Analysis::can_receive( $order )
+			|| ! Analysis::apply( $order, $code, is_scalar( $score ) ? sanitize_text_field( (string) $score ) : '' ) ) {
+			// Todavía se procesa el envío y la consulta periódica recogerá la decisión, o el aviso es de otra tienda.
+			return new \WP_Error( 'csfw_busy', 'Pedido en proceso de envío, o no enviado por esta tienda.', array( 'status' => 409 ) );
+		}
 		return new \WP_REST_Response( array( 'ok' => true ) );
 	}
 }
