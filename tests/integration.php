@@ -541,8 +541,14 @@ $old   = checkout( 'payway_gateway', $sid, false );
 $order = wc_get_order( $old );
 $order->set_date_created( time() - 8 * DAY_IN_SECONDS );
 $order->save();
+$trashed = checkout( 'payway_gateway', $sid, false );
+$order   = wc_get_order( $trashed );
+$order->set_date_created( time() - 8 * DAY_IN_SECONDS );
+$order->save();
+$order->delete();
 $recent = checkout( 'payway_gateway', $sid, false );
 do_action( 'csfw_daily' );
+check( 'también en la papelera', array( status( $trashed ), meta( $trashed, '_csfw_payway_card' ) ), array( 'trash', '' ) );
 check( 'abandonado: borra los datos a los siete días', array( meta( $old, '_csfw_payway_card' ), is_array( meta( $recent, '_csfw_payway_card' ) ) ), array( '', true ) );
 
 $order = wc_get_order( checkout() );
@@ -550,6 +556,48 @@ $order->set_address( array( 'first_name' => 'Luis', 'last_name' => 'Gómez', 'ad
 $data = OrderMapper::map( $order );
 check( 'otra persona recibe: sin el DNI del comprador', array( $data['BillingData']['LegalDocument'], $data['ShippingData']['LegalDocument'] ?? null ), array( '30123456', null ) );
 check( 'fecha de pago con zona horaria', (bool) preg_match( '/[+-]\d\d:\d\d$/', $data['Payments'][0]['Date'] ) );
+
+// El envío del primer pago llegó, pero se perdió la respuesta. Después paga con otra tarjeta.
+$id      = checkout();
+$replies = array( new WP_Error( 'http', 'timeout' ) );
+run( 'csfw_submit_order', $id );
+wc_get_order( $id )->update_status( 'failed' );
+pay( $id, 'OTRA' );
+$before  = sends( $requests );
+$replies = array( $exists, 'NVO' );
+run( 'csfw_submit_order', $id );
+$first = last_order( $requests );
+run( 'csfw_submit_order', $id );
+$last = last_order( $requests );
+check( 'segunda tarjeta con el primer envío sin respuesta: va como reanálisis', array( $first['Reanalysis'], $last['Reanalysis'], sends( $requests ) - $before, meta( $id, '_csfw_state' ) ), array( false, true, 2, 'sent' ) );
+
+$id      = checkout();
+$replies = array( 'ERR', 'NVO' );
+run( 'csfw_submit_order', $id );
+$before = is_array( meta( $id, '_csfw_payway_card' ) );
+Analysis::enqueue( wc_get_order( $id ) );
+run( 'csfw_submit_order', $id );
+check( 'error de ClearSale: el reenvío conserva los datos de la tarjeta', array( $before, last_order( $requests )['Payments'][0]['CardHolderName'] ?? '', meta( $id, '_csfw_payway_card' ) ), array( true, 'ANA PAZ', '' ) );
+
+// Con los correos diferidos de WooCommerce, el correo sale en otro proceso.
+$id = checkout();
+wc_get_order( $id )->update_status( 'completed' );
+run( 'csfw_submit_order', $id );
+$queue  = array( 'WC_Emails', 'queue_transactional_email' );
+$is_new = false === has_action( 'woocommerce_order_status_completed', $queue );
+add_action( 'woocommerce_order_status_completed', $queue, 10, 10 );
+$queued = null;
+$look   = static function () use ( &$queued, $queue ) {
+	$queued = has_action( 'woocommerce_order_status_completed', $queue );
+};
+add_action( 'woocommerce_order_status_completed', $look, 1 );
+$replies = array( 'APA' );
+run( 'csfw_poll_order', $id );
+remove_action( 'woocommerce_order_status_completed', $look, 1 );
+check( 'correos diferidos: tampoco se repite, y siguen activos', array( status( $id ), $queued, has_action( 'woocommerce_order_status_completed', $queue ) ), array( 'completed', false, 10 ) );
+if ( $is_new ) {
+	remove_action( 'woocommerce_order_status_completed', $queue, 10 );
+}
 
 echo "Retención y decisiones ajenas\n";
 $id = checkout();
@@ -632,6 +680,8 @@ $replies = array( 'RPA' );
 run( 'csfw_submit_order', $id );
 webhook( array( 'ID' => (string) $id, 'Status' => 'APM' ) );
 check( 'aprobado después de un rechazo: no se da por pagado', status( $id ), 'on-hold' );
+webhook( array( 'ID' => (string) $id, 'Status' => 'APA' ) );
+check( 'ni con una segunda aprobación', status( $id ), 'on-hold' );
 settings();
 
 $id      = checkout( $fiserv, $sid, false );
@@ -656,6 +706,121 @@ Analysis::apply( $first, 'APA', '1' );
 Analysis::apply( $second, 'APA', '1' );
 remove_action( 'woocommerce_order_status_processing', $hits );
 check( 'la misma decisión en dos procesos se aplica una vez', $count, 1 );
+
+echo "Procesos cortados\n";
+/** Ejecuta algo y lo corta en ese punto, como si el servidor terminara el proceso. */
+function cut_at( $hook, callable $change ) {
+	$cut = static function () {
+		throw new Error( 'corte' );
+	};
+	add_action( $hook, $cut, 0 );
+	try {
+		$change();
+	} catch ( Error $e ) {
+		unset( $e );
+	}
+	remove_action( $hook, $cut, 0 );
+}
+$id = checkout( 'payway_gateway', $sid, false );
+cut_at( 'woocommerce_order_status_changed', static fn() => wc_get_order( $id )->payment_complete( 'PAGO' ) );
+check( 'corte al registrar el pago: hay una tarea', array( status( $id ), meta( $id, '_csfw_state' ), as_has_scheduled_action( 'csfw_submit_order', array( $id ) ) ), array( 'processing', '', true ) );
+run( 'csfw_submit_order', $id );
+Analysis::hold_new();
+check( 'y esa tarea inicia el análisis', array( status( $id ), meta( $id, '_csfw_state' ) ), array( 'csfw-review', 'queued' ) );
+$id = checkout( 'payway_gateway', $sid, false );
+cut_at( 'woocommerce_order_status_changed', static fn() => wc_get_order( $id )->payment_complete( 'PAGO' ) );
+wc_get_order( $id )->update_status( 'failed' );
+$sent = sends( $requests );
+run( 'csfw_submit_order', $id );
+run( 'csfw_submit_order', $id );
+check( 'si el pago falló después, esa tarea no lo envía', array( status( $id ), sends( $requests ) - $sent ), array( 'failed', 0 ) );
+
+$id = checkout();
+run( 'csfw_submit_order', $id );
+$replies = array( 'APA' );
+cut_at( 'woocommerce_before_order_object_save', static fn() => Analysis::apply( wc_get_order( $id ), 'APA', '1' ) );
+$before = array( status( $id ), meta( $id, '_csfw_status' ), meta( $id, '_csfw_state' ) );
+run( 'csfw_poll_order', $id );
+check( 'corte al aplicar la decisión: la consulta la termina', array( $before, status( $id ), meta( $id, '_csfw_state' ) ), array( array( 'csfw-review', 'NVO', 'sent' ), 'processing', 'done' ) );
+
+// El proceso se corta al guardar el estado, con el cambio ya anotado.
+$between = static function ( $id, $code, callable $change ) {
+	$cut = static function ( $query ) use ( $code ) {
+		if ( false !== strpos( $query, $code ) && preg_match( '/^\s*(INSERT|UPDATE)/', $query ) ) {
+			throw new Error( 'corte' );
+		}
+		return $query;
+	};
+	add_filter( 'query', $cut );
+	try {
+		$change();
+	} catch ( Error $e ) {
+		unset( $e );
+	}
+	remove_filter( 'query', $cut );
+	wp_cache_flush();
+};
+$replies = array();
+$id = checkout();
+$between( $id, "'wc-csfw-review'", array( Analysis::class, 'hold_new' ) );
+$before = array( status( $id ), meta( $id, '_csfw_managed_status' ), meta( $id, '_csfw_move' ) );
+run( 'csfw_submit_order', $id );
+check( 'corte al retener: el envío termina de retenerlo', array( $before[0], $before[2]['to'], status( $id ), meta( $id, '_csfw_move' ) ), array( 'processing', 'csfw-review', 'csfw-review', '' ) );
+$between( $id, "'wc-csfw-rejected'", static fn() => Analysis::apply( wc_get_order( $id ), 'RPA', '90' ) );
+$before = array( status( $id ), meta( $id, '_csfw_state' ) );
+run( 'csfw_poll_order', $id );
+check( 'corte al rechazar: la consulta lo termina', array( $before[0], status( $id ), meta( $id, '_csfw_state' ), meta( $id, '_csfw_move' ) ), array( 'csfw-review', 'csfw-rejected', 'done', '' ) );
+
+$told   = array();
+$listen = static function ( $order, $code ) use ( &$told ) {
+	$told[] = $code;
+};
+add_action( 'csfw_status_received', $listen, 10, 2 );
+$id = checkout();
+Analysis::hold_new();
+run( 'csfw_submit_order', $id );
+$told = array();
+$between( $id, "'wc-processing'", static fn() => Analysis::apply( wc_get_order( $id ), 'APA', '5' ) );
+webhook( array( 'ID' => (string) $id, 'Status' => 'APA' ) );
+run( 'csfw_poll_order', $id );
+check( 'corte al aprobar y ClearSale repite: la pasarela recibe un solo aviso', array( $told, status( $id ) ), array( array( 'APA' ), 'processing' ) );
+$told = array();
+as_unschedule_all_actions( 'csfw_poll_order', array( $id ), 'csfw' );
+$between( $id, "'wc-csfw-rejected'", static fn() => Analysis::apply( wc_get_order( $id ), 'FRD', '99' ) );
+check( 'corte ante un fraude posterior: queda una tarea', array( status( $id ), as_has_scheduled_action( 'csfw_poll_order', array( $id ) ) ), array( 'processing', true ) );
+as_unschedule_all_actions( 'csfw_poll_order', array( $id ), 'csfw' );
+Analysis::recover();
+check( 'y si se pierde, la revisión diaria la repone', as_has_scheduled_action( 'csfw_poll_order', array( $id ) ) );
+run( 'csfw_poll_order', $id );
+check( 'y el fraude se aplica y se avisa', array( status( $id ), $told ), array( 'csfw-rejected', array( 'FRD' ) ) );
+$id = checkout();
+$between( $id, "'wc-csfw-review'", array( Analysis::class, 'hold_new' ) );
+by_person( static fn() => wc_get_order( $id )->update_status( 'completed' ) );
+check( 'corte al retener y una persona lo completa: se respeta', array( status( $id ), meta( $id, '_csfw_move' ) ), array( 'completed', '' ) );
+remove_action( 'csfw_status_received', $listen, 10 );
+$mails = array();
+$id    = checkout();
+Analysis::hold_new();
+run( 'csfw_submit_order', $id );
+cut_at( 'woocommerce_order_status_processing', static fn() => Analysis::apply( wc_get_order( $id ), 'APA', '5' ) );
+check( 'un error de otro plugin no apaga los correos siguientes', has_filter( 'woocommerce_email_enabled_customer_processing_order', '__return_false' ), false );
+
+settings( array( 'send_statuses' => array( 'on-hold', 'processing' ) ) );
+$id = checkout( 'payway_gateway', $sid, false );
+$order = wc_get_order( $id );
+$order->set_transaction_id( 'PAGO' );
+$order->update_status( 'on-hold' );
+$replies = array( 'APA' );
+run( 'csfw_submit_order', $id );
+$capture = static fn( $order ) => wc_get_order( $order->get_id() )->payment_complete( 'PAGO' );
+check( 'autorización aprobada: vuelve a espera', status( $id ), 'on-hold' );
+$capture( wc_get_order( $id ) );
+$before = status( $id );
+webhook( array( 'ID' => (string) $id, 'Status' => 'FRD' ) );
+check( 'cobrada por la pasarela: un fraude posterior la retiene', array( $before, status( $id ) ), array( 'processing', 'csfw-rejected' ) );
+webhook( array( 'ID' => (string) $id, 'Status' => 'APM' ) );
+check( 'y si un analista la aprueba, vuelve a pagada', status( $id ), 'processing' );
+settings();
 
 echo "Datos del comprador\n";
 $server = $_SERVER;

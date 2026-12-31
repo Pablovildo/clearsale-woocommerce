@@ -2,7 +2,7 @@
 
 [Español](guia.es.md) · [English](guide.en.md) · **Português**
 
-Versão documentada: 0.7.1. Última atualização: 31 de dezembro de 2026.
+Versão documentada: 0.7.2. Última atualização: 31 de dezembro de 2026.
 
 ## 1. Resumo
 
@@ -28,7 +28,7 @@ O plugin foi escrito do zero, sem reutilizar código de outros plugins da ClearS
 1. **O cliente navega.** O plugin carrega os scripts da ClearSale e cria um identificador de sessão no cookie `csfw_sid`.
 2. **O cliente paga.** O plugin salva a sessão no pedido e, se o pagamento é com Payway ou Fiserv, os dados permitidos do cartão. Com a Fiserv, a maioria chega na confirmação do pagamento. Com a Mobbex, todos.
 3. **O pagamento é confirmado.** O pedido passa para "Processando" ou "Concluído" e fica retido imediatamente como "En análisis de fraude" (Em análise de fraude), exceto no modo passivo.
-4. **O pedido é enviado** cerca de 30 segundos depois. Essa pausa permite que o gateway termine de salvar os dados.
+4. **O pedido é enviado** cerca de 30 segundos depois. Essa pausa permite que o gateway termine de salvar os dados. Se o processo de compra for interrompido, o envio é retomado após dois minutos.
 5. **A ClearSale decide.** A resposta chega por webhook. Como reserva, o plugin consulta aos 5, 15, 30 e 60 minutos e, depois, a cada hora por cerca de sete dias.
 6. **O plugin aplica a decisão.** Ele muda o status do pedido e adiciona uma nota.
 
@@ -50,8 +50,12 @@ A análise ocorre **depois da cobrança**, porque Payway, Fiserv e Mobbex, em su
 - **Alterações manuais:** se uma pessoa muda o status de um pedido retido, o plugin não o sobrescreve. Só uma pessoa pode liberá-lo: se um gateway ou uma tarefa agendada tentar, o pedido volta à retenção ou à reprovação.
 - **Outra tentativa de pagamento:** se o pagamento falha e o cliente paga de novo, o pedido é analisado outra vez com os dados novos.
 - **Fiserv:** depois de uma reprovação, outro número de transação não basta para analisar de novo. Uma pessoa precisa revisar o pedido.
-- **Aprovado depois de uma reprovação:** o pedido volta ao status que tinha antes da análise. Verifique se o pagamento continua válido, porque o gateway pode tê-lo anulado.
+- **Aprovado depois de uma reprovação:** o pedido volta ao status que tinha antes da análise, mesmo que outro esteja configurado para os aprovados. Verifique se o pagamento continua válido, porque o gateway pode tê-lo anulado.
+- **Decisão repetida:** uma segunda aprovação, ou uma segunda reprovação, só acrescenta uma nota.
+- **Reprovação posterior à cobrança:** se a ClearSale reprova um pedido que já tinha aprovado, o pedido é retido, também quando o gateway cobrou em duas etapas.
+- **Processos interrompidos:** se o servidor parar enquanto muda o status de um pedido, a tarefa seguinte conclui essa mudança.
 - **Reembolsos:** o plugin nunca reembolsa. A decisão é da loja.
+- **Estoque:** uma reprovação não devolve o estoque, porque o pedido continua aberto até você resolvê-lo. O WooCommerce o devolve quando o pedido passa a "Cancelado".
 - **A ClearSale não responde:** o plugin tenta de novo após 1, 5, 15, 60, 180, 360 e 720 minutos, cerca de 22 horas no total. Se tudo falhar, o pedido continua retido e recebe uma nota.
 - **Pedidos repetidos:** se a ClearSale já tinha o pedido porque um envio foi interrompido, o plugin consulta o status. Se for de outra loja, avisa que falta o prefixo e não aceita decisões sobre ele.
 - **Tarefas perdidas:** uma vez por dia são retomados os envios e as consultas que ficaram sem agendamento.
@@ -148,7 +152,7 @@ Detalhes importantes:
 ### Privacidade e segurança
 
 - O plugin nunca lê nem salva o número completo do cartão ou o CVV.
-- Os dados de cartão da Payway e da Fiserv são salvos temporariamente no pedido. São apagados quando a ClearSale o recebe, ou se o pagamento falha, é cancelado ou reembolsado. Se o pedido for abandonado, após sete dias. Também ao desinstalar o plugin.
+- Os dados de cartão da Payway e da Fiserv são salvos temporariamente no pedido. São apagados quando a ClearSale o aceita, ou se o pagamento falha, é cancelado ou reembolsado. Se o pedido for abandonado, após sete dias. Também ao desinstalar o plugin.
 - Com a Mobbex, este plugin não salva dados de cartão: lê os que o plugin da Mobbex deixa no pedido. Esses dados, com o número mascarado, permanecem ali porque são da Mobbex.
 - A tela de configurações não mostra os segredos salvos.
 - A API do WooCommerce e seus webhooks não incluem os dados de cartão salvos por este plugin.

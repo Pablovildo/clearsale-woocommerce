@@ -69,7 +69,7 @@ abstract class CardGateway {
 			array(
 				'limit'        => 200,
 				'type'         => 'shop_order',
-				'status'       => array_keys( wc_get_order_statuses() ),
+				'status'       => array_merge( array_keys( wc_get_order_statuses() ), array( 'trash' ) ),
 				'date_created' => '<' . ( time() - self::MAX_DAYS * DAY_IN_SECONDS ),
 				'meta_key'     => static::META_CARD, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 				'meta_compare' => 'EXISTS',

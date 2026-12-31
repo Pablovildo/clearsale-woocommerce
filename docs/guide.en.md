@@ -2,7 +2,7 @@
 
 [Español](guia.es.md) · **English** · [Português](guia.pt-BR.md)
 
-Documented version: 0.7.1. Last updated: December 31, 2026.
+Documented version: 0.7.2. Last updated: December 31, 2026.
 
 ## 1. Summary
 
@@ -28,7 +28,7 @@ The plugin was written from scratch, without reusing code from other ClearSale p
 1. **The customer browses.** The plugin loads the ClearSale scripts and creates a session identifier in the `csfw_sid` cookie.
 2. **The customer pays.** The plugin saves the session in the order and, for Payway or Fiserv payments, the permitted card data. With Fiserv, most of it arrives when the payment is confirmed. With Mobbex, all of it does.
 3. **The payment is confirmed.** The order moves to "Processing" or "Completed", and is held right away as "En análisis de fraude" (Under fraud analysis), except in passive mode.
-4. **The order is sent** about 30 seconds later. This pause lets the gateway finish saving its data.
+4. **The order is sent** about 30 seconds later. This pause lets the gateway finish saving its data. If the purchase process is cut off, the order is sent after two minutes.
 5. **ClearSale decides.** The answer arrives by webhook. As a backup, the plugin checks at 5, 15, 30 and 60 minutes, and then every hour for about seven days.
 6. **The plugin applies the decision.** It changes the order status and adds a note.
 
@@ -50,8 +50,12 @@ The analysis happens **after the charge**, because Payway, Fiserv and Mobbex, in
 - **Manual changes:** if a person changes the status of a held order, the plugin does not overwrite it. Only a person can release it: if a gateway or a scheduled task tries to, the order goes back on hold or back to rejected.
 - **Another payment attempt:** if the payment fails and the customer pays again, the order is analyzed again with the new data.
 - **Fiserv:** after a rejection, a different transaction number is not enough to analyze the order again. A person must review it.
-- **Approved after a rejection:** the order returns to the status it had before the analysis. Check that the payment is still valid, because the gateway may have voided it.
+- **Approved after a rejection:** the order returns to the status it had before the analysis, even if another one is configured for approved orders. Check that the payment is still valid, because the gateway may have voided it.
+- **Repeated decision:** a second approval, or a second rejection, only adds a note.
+- **Rejection after the charge:** if ClearSale rejects an order it had already approved, the order is held, even if the gateway charged it in two steps.
+- **Interrupted processes:** if the server stops while an order is changing status, the next task finishes that change.
 - **Refunds:** the plugin never issues refunds. The merchant decides.
+- **Stock:** a rejection does not restore stock, because the order stays open until you resolve it. WooCommerce restores it when the order changes to "Cancelled".
 - **ClearSale does not respond:** the plugin retries after 1, 5, 15, 60, 180, 360 and 720 minutes, about 22 hours in total. If every attempt fails, the order stays on hold and gets a note.
 - **Repeated orders:** if ClearSale already has the order because a submission was cut off, the plugin checks its status. If it belongs to another store, it warns that the prefix is missing and does not accept decisions for it.
 - **Lost tasks:** once a day, submissions and checks that were left unscheduled are resumed.
@@ -148,7 +152,7 @@ Important details:
 ### Privacy and security
 
 - The plugin never reads or stores the full card number or the CVV.
-- Payway and Fiserv card data is stored temporarily in the order. It is deleted when ClearSale receives the order, or if the payment fails, is cancelled or is refunded. If the order is abandoned, after seven days. Also when the plugin is uninstalled.
+- Payway and Fiserv card data is stored temporarily in the order. It is deleted when ClearSale accepts the order, or if the payment fails, is cancelled or is refunded. If the order is abandoned, after seven days. Also when the plugin is uninstalled.
 - With Mobbex, this plugin does not store card data: it reads what the Mobbex plugin leaves in the order. That data, with the masked number, stays there because it belongs to Mobbex.
 - The settings screen does not display saved secrets.
 - The WooCommerce API and its webhooks do not include the card data stored by this plugin.

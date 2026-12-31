@@ -25,6 +25,9 @@ final class Analysis {
 	const TRIED    = 'tried';
 	const ACCEPTED = 'accepted';
 
+	/** Intentos de enviar un pago anterior de este pedido. */
+	const TRIED_BEFORE = 'tried_before';
+
 	/** Transacción analizada: distingue un aviso repetido de otro pago. */
 	const META_TRANSACTION = '_csfw_transaction';
 
@@ -32,6 +35,12 @@ final class Analysis {
 	const META_LEFT   = '_csfw_left';
 	const LEFT_UNPAID = 'unpaid';
 	const LEFT_HOLD   = 'hold';
+
+	/**
+	 * Cambio empezado: from, to, meta, note y code. Se guarda en un solo dato y antes que todo lo demás,
+	 * para poder terminarlo si el proceso se corta. Con solo "code", falta avisar a las pasarelas.
+	 */
+	const META_MOVE = '_csfw_move';
 
 	const META_IP = '_csfw_ip';
 
@@ -55,6 +64,9 @@ final class Analysis {
 	/** @var bool El cambio de estado en curso es de este plugin. */
 	private static $is_updating = false;
 
+	/** @var bool Otros plugins están reaccionando a una decisión de ClearSale. */
+	private static $is_deciding = false;
+
 	/** @var bool Se está ejecutando una tarea programada. */
 	private static $is_task = false;
 
@@ -66,6 +78,7 @@ final class Analysis {
 		add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( __CLASS__, 'capture_session' ) );
 		add_action( 'woocommerce_before_pay_action', array( __CLASS__, 'capture_session_on_pay' ) );
 
+		add_action( 'woocommerce_before_order_object_save', array( __CLASS__, 'ensure_task' ) );
 		add_action( 'woocommerce_order_status_changed', array( __CLASS__, 'on_status' ), 20, 3 );
 		add_filter( 'woocommerce_valid_order_statuses_for_payment_complete', array( __CLASS__, 'allow_payment' ), 10, 2 );
 		add_action( self::HOOK_SUBMIT, array( __CLASS__, 'submit' ) );
@@ -122,6 +135,26 @@ final class Analysis {
 	}
 
 	/**
+	 * Programa el análisis antes de guardar el estado que lo inicia.
+	 *
+	 * WooCommerce envía correos entre ese guardado y el aviso que usa on_status(): si el proceso
+	 * se corta ahí, el pedido quedaría pagado y sin analizar.
+	 */
+	public static function ensure_task( $order ) {
+		if ( self::$is_updating || ! $order instanceof \WC_Order || ! $order->get_id() || ! isset( $order->get_changes()['status'] ) || ! Options::is_ready() ) {
+			return;
+		}
+		if ( '' === (string) $order->get_meta( self::META_STATE ) && in_array( $order->get_status(), (array) Options::get( 'send_statuses', array() ), true ) && self::is_eligible( $order ) ) {
+			self::schedule( self::HOOK_SUBMIT, $order->get_id(), 2 * MINUTE_IN_SECONDS );
+		}
+	}
+
+	/** Sin sesión no pasó por el checkout con el plugin activo: importados, panel o pedidos viejos. */
+	private static function is_eligible( \WC_Order $order ) {
+		return '' !== (string) $order->get_meta( self::META_SESSION ) && in_array( $order->get_payment_method(), Options::methods(), true );
+	}
+
+	/**
 	 * Reacciona a cada cambio de estado.
 	 *
 	 * Un pago nuevo se analiza. Si una pasarela saca un pedido de la retención o de un rechazo,
@@ -138,6 +171,7 @@ final class Analysis {
 		$is_start    = in_array( $to, (array) Options::get( 'send_statuses', array() ), true );
 		$is_analyzed = '' !== (string) $order->get_meta( self::META_STATE );
 		if ( $is_analyzed ) {
+			self::finish_move( $order ); // Si se había cortado un cambio, este otro lo reemplaza.
 			self::remember_path( $order, $from, $to );
 		}
 		if ( ! $is_start ) {
@@ -147,9 +181,7 @@ final class Analysis {
 			self::on_repeated_status( $order, $from, $to );
 			return;
 		}
-		// Sin sesión no pasó por el checkout con el plugin activo: importados, panel o pedidos viejos.
-		$should = '' !== (string) $order->get_meta( self::META_SESSION )
-			&& in_array( $order->get_payment_method(), Options::methods(), true );
+		$should = self::is_eligible( $order );
 
 		/**
 		 * Decide si un pedido se analiza.
@@ -233,15 +265,28 @@ final class Analysis {
 			self::start( $order );
 			return;
 		}
-		if ( '' === $managed || Status::APPROVED === $group ) {
+		if ( '' === $managed ) {
 			return;
 		}
+		if ( Status::APPROVED === $group ) {
+			if ( 'on-hold' === $from && $from === $managed && $order->has_status( $to ) ) {
+				// La pasarela cobró lo que ClearSale aprobó: un rechazo posterior todavía puede actuar.
+				$order->update_meta_data( self::META_PREVIOUS, $to );
+				$order->update_meta_data( self::META_MANAGED, $to );
+				$order->delete_meta_data( self::META_LEFT );
+				$order->save_meta_data();
+			}
+			return;
+		}
+		$meta = array();
 		if ( $is_held && self::DONE !== $state ) {
 			// La pasarela terminó de cobrar durante el análisis: al aprobar, vuelve al estado nuevo.
-			$order->update_meta_data( self::META_PREVIOUS, $to );
-			$order->update_meta_data( self::META_TRANSACTION, $order->get_transaction_id() );
+			$meta = array(
+				self::META_PREVIOUS    => $to,
+				self::META_TRANSACTION => $order->get_transaction_id(),
+			);
 		}
-		self::set_status( $order, $managed, __( 'ClearSale: el análisis sigue vigente.', 'clearsale-woocommerce' ) );
+		self::move( $order, $managed, __( 'ClearSale: el análisis sigue vigente.', 'clearsale-woocommerce' ), $meta );
 	}
 
 	/**
@@ -250,7 +295,7 @@ final class Analysis {
 	 * Las tareas programadas no cuentan: pueden correr con la sesión de quien tenía el panel abierto.
 	 */
 	private static function is_person() {
-		if ( self::$is_task || wp_doing_cron() ) {
+		if ( self::$is_task || self::$is_deciding || wp_doing_cron() ) {
 			return false;
 		}
 		return ( is_admin() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) && current_user_can( 'edit_shop_orders' );
@@ -268,8 +313,10 @@ final class Analysis {
 	private static function reset( \WC_Order $order ) {
 		if ( '' !== (string) $order->get_meta( self::META_CODE ) ) {
 			$order->update_meta_data( self::META_KNOWN, self::ACCEPTED );
+		} elseif ( self::TRIED === $order->get_meta( self::META_KNOWN ) ) {
+			$order->update_meta_data( self::META_KNOWN, self::TRIED_BEFORE );
 		}
-		foreach ( array( self::META_STATE, self::META_CODE, self::META_SCORE, self::META_PREVIOUS, self::META_MANAGED, self::META_ATTEMPT, self::META_TRANSACTION, self::META_LEFT ) as $key ) {
+		foreach ( array( self::META_STATE, self::META_CODE, self::META_SCORE, self::META_PREVIOUS, self::META_MANAGED, self::META_ATTEMPT, self::META_TRANSACTION, self::META_LEFT, self::META_MOVE ) as $key ) {
 			$order->delete_meta_data( $key );
 		}
 		$order->save_meta_data();
@@ -282,6 +329,7 @@ final class Analysis {
 		}
 		$order->update_meta_data( self::META_STATE, self::QUEUED );
 		$order->update_meta_data( self::META_ATTEMPT, 0 );
+		$order->delete_meta_data( self::META_LEFT );
 		$order->save_meta_data();
 		self::schedule( self::HOOK_SUBMIT, $order->get_id(), $delay );
 	}
@@ -331,15 +379,24 @@ final class Analysis {
 
 	public static function submit( $order_id ) {
 		$order = wc_get_order( $order_id );
-		if ( ! $order instanceof \WC_Order || self::QUEUED !== $order->get_meta( self::META_STATE ) ) {
+		if ( ! $order instanceof \WC_Order ) {
 			return;
 		}
-		if ( $order->has_status( array( 'pending', 'cancelled', 'refunded', 'failed', 'trash' ) ) ) {
+		if ( '' === (string) $order->get_meta( self::META_STATE ) && ( $order->is_paid() || '' !== $order->get_transaction_id() ) ) {
+			// El proceso que registró el pago se cortó antes de iniciar el análisis.
+			self::on_status( $order_id, 'pending', $order->get_status() );
+			return;
+		}
+		if ( self::QUEUED !== $order->get_meta( self::META_STATE ) ) {
+			return;
+		}
+		if ( self::LEFT_UNPAID === $order->get_meta( self::META_LEFT ) || $order->has_status( array( 'pending', 'cancelled', 'refunded', 'failed', 'trash' ) ) ) {
+			// El pago que inició este análisis ya no existe, aunque haya otro intento sin confirmar.
 			self::reset( $order ); // Si se vuelve a pagar, se analiza.
 			return;
 		}
 
-		$is_first = '' === (string) $order->get_meta( self::META_KNOWN );
+		$is_first = false;
 		$result   = array();
 		$error    = null;
 		try {
@@ -348,6 +405,8 @@ final class Analysis {
 			$data   = OrderMapper::map( $order );
 			$client = new Client();
 			$client->token(); // Si las credenciales fallan, ClearSale todavía no recibió nada.
+			$order    = self::reload( $order_id );
+			$is_first = '' === (string) $order->get_meta( self::META_KNOWN );
 			// Se anota antes de enviar: si el proceso se corta, el próximo "ya existe" es de este pedido.
 			if ( $is_first ) {
 				$order->update_meta_data( self::META_KNOWN, self::TRIED );
@@ -373,6 +432,13 @@ final class Analysis {
 				self::fail( $order, sprintf( __( 'ClearSale ya tiene un pedido con el ID %s que esta tienda no envió. Define un "Prefijo del pedido" en los ajustes.', 'clearsale-woocommerce' ), OrderMapper::reference( $order ) ) );
 				return;
 			}
+			if ( self::TRIED_BEFORE === $order->get_meta( self::META_KNOWN ) ) {
+				// Lo que llegó fue el pago anterior: el de ahora se envía como reanálisis.
+				$order->update_meta_data( self::META_KNOWN, self::ACCEPTED );
+				$order->save_meta_data();
+				self::schedule( self::HOOK_SUBMIT, $order_id, 0 );
+				return;
+			}
 			// Un envío anterior llegó aunque no recibimos la respuesta.
 			$result = array( 'Status' => 'NVO' );
 			$error  = null;
@@ -390,30 +456,49 @@ final class Analysis {
 			return;
 		}
 
-		/**
-		 * ClearSale recibió el pedido.
-		 *
-		 * @param \WC_Order $order Pedido.
-		 */
-		do_action( 'csfw_order_submitted', $order );
+		if ( Status::ERROR !== Status::group( (string) $result['Status'] ) ) {
+			/**
+			 * ClearSale recibió el pedido sin errores: los datos de la tarjeta ya no hacen falta.
+			 *
+			 * @param \WC_Order $order Pedido.
+			 */
+			do_action( 'csfw_order_submitted', $order );
+		}
 
 		$order = self::reload( $order_id );
 		$order->update_meta_data( self::META_KNOWN, self::ACCEPTED );
 		$order->delete_meta_data( self::META_CODE ); // Una respuesta igual a la anterior también es nueva.
 		$order->update_meta_data( self::META_STATE, self::SENT );
-		$order->save_meta_data();
+		self::schedule_poll( $order, 0 ); // Antes de aplicar la respuesta: si el proceso se corta, sigue.
 		self::apply( $order, (string) $result['Status'], (string) ( $result['Score'] ?? '' ) );
-		$order = self::reload( $order_id );
-		if ( $order && self::SENT === $order->get_meta( self::META_STATE ) ) {
-			self::schedule_poll( $order, 0 );
-		}
 	}
 
 	/** Respaldo del webhook. */
 	public static function poll( $order_id ) {
 		$order = wc_get_order( $order_id );
-		if ( ! $order instanceof \WC_Order || self::SENT !== $order->get_meta( self::META_STATE ) ) {
+		if ( ! $order instanceof \WC_Order ) {
 			return;
+		}
+		if ( $order->meta_exists( self::META_MOVE ) ) {
+			self::locked( $order_id, array( __CLASS__, 'finish_move' ) );
+			self::notify( $order_id );
+			$order = self::reload( $order_id );
+		}
+		if ( ! $order ) {
+			return;
+		}
+		if ( self::is_waiting( $order ) ) {
+			// La decisión se guardó, pero el proceso se cortó antes de aplicarla.
+			self::apply( $order, $order->get_meta( self::META_CODE ), '' );
+			return;
+		}
+		if ( self::SENT !== $order->get_meta( self::META_STATE ) ) {
+			return;
+		}
+		// Antes de consultar: si el proceso se corta, sigue.
+		$attempt = (int) $order->get_meta( self::META_ATTEMPT );
+		if ( $attempt < self::MAX_POLLS ) {
+			self::schedule_poll( $order, $attempt + 1 );
 		}
 		$error = null;
 		try {
@@ -430,13 +515,21 @@ final class Analysis {
 			self::fail( $order, $error->getMessage() );
 			return;
 		}
-		$attempt = (int) $order->get_meta( self::META_ATTEMPT );
 		if ( $attempt >= self::MAX_POLLS ) {
 			$order->add_order_note( __( 'ClearSale: sin decisión después de siete días. Se dejó de consultar.', 'clearsale-woocommerce' ) );
-			return;
 		}
-		self::schedule_poll( $order, $attempt + 1 );
 	}
+
+	/** Tiene la decisión anotada y sigue retenido. */
+	private static function is_waiting( \WC_Order $order ) {
+		return self::DONE === $order->get_meta( self::META_STATE ) && self::is_held( $order );
+	}
+
+	private static function is_held( \WC_Order $order ) {
+		$managed = (string) $order->get_meta( self::META_MANAGED );
+		return '' !== $managed && $order->has_status( $managed ) && Options::get( 'status_analyzing', OrderStatuses::ANALYZING ) === $managed;
+	}
+
 
 	/** Recupera pedidos sin tarea: por ejemplo, tras desactivar el plugin o si se cortó un envío. */
 	public static function recover() {
@@ -456,13 +549,27 @@ final class Analysis {
 			);
 			array_map( array( __CLASS__, 'resume' ), $orders );
 		}
+		// Cambios que se cortaron y se quedaron sin tarea.
+		$orders = wc_get_orders(
+			array(
+				'limit'        => 200,
+				'orderby'      => 'ID',
+				'type'         => 'shop_order',
+				'status'       => array_keys( wc_get_order_statuses() ),
+				'meta_key'     => self::META_MOVE, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_compare' => 'EXISTS',
+			)
+		);
+		foreach ( $orders as $order ) {
+			self::schedule( self::HOOK_POLL, $order->get_id(), 0 );
+		}
 	}
 
 	/** Programa la tarea que le falta a un pedido pendiente. */
 	public static function resume( \WC_Order $order ) {
 		$state = $order->get_meta( self::META_STATE );
 		if ( self::QUEUED === $state && ! as_has_scheduled_action( self::HOOK_SUBMIT, array( $order->get_id() ), 'csfw' ) ) {
-			self::enqueue( $order );
+			self::schedule( self::HOOK_SUBMIT, $order->get_id(), 0 );
 		}
 		$attempt = (int) $order->get_meta( self::META_ATTEMPT );
 		if ( self::SENT === $state && $attempt < self::MAX_POLLS && ! as_has_scheduled_action( self::HOOK_POLL, array( $order->get_id() ), 'csfw' ) ) {
@@ -500,24 +607,109 @@ final class Analysis {
 
 	/** Cambia el estado sin volver a reaccionar a ese cambio. */
 	private static function set_status( \WC_Order $order, $status, $note ) {
+		$is_same  = $status === $order->get_meta( self::META_PREVIOUS );
+		$email    = 'woocommerce_email_enabled_customer_' . $status . '_order';
+		$queue    = array( 'WC_Emails', 'queue_transactional_email' );
+		$priority = $is_same ? has_action( 'woocommerce_order_status_' . $status, $queue ) : false;
+		if ( $is_same ) {
+			// El cliente ya recibió este correo al pagar.
+			add_filter( $email, '__return_false', 99 );
+		}
+		if ( false !== $priority ) {
+			remove_action( 'woocommerce_order_status_' . $status, $queue, $priority ); // Correos diferidos: salen en otro proceso.
+		}
 		self::$is_updating = true;
 		try {
 			$order->set_status( $status, $note );
 			$order->save();
 		} finally {
 			self::$is_updating = false;
+			remove_filter( $email, '__return_false', 99 );
+			if ( false !== $priority ) {
+				add_action( 'woocommerce_order_status_' . $status, $queue, $priority, 10 );
+			}
 		}
+	}
+
+
+	/**
+	 * Cambia el estado y los datos del análisis de forma que, si el proceso se corta, se pueda terminar después.
+	 *
+	 * @param \WC_Order $order  Pedido.
+	 * @param string    $status Estado nuevo, o el mismo para dejar solo la nota.
+	 * @param string    $note   Nota.
+	 * @param array     $meta   Datos que se guardan con el cambio.
+	 * @param string    $code   Código de ClearSale que se avisa a las pasarelas, si es una decisión.
+	 */
+	private static function move( \WC_Order $order, $status, $note, array $meta, $code = '' ) {
+		if ( $order->get_status() !== $status || self::DONE === ( $meta[ self::META_STATE ] ?? '' ) ) {
+			self::schedule( self::HOOK_POLL, $order->get_id(), 2 * MINUTE_IN_SECONDS ); // Lo termina si el proceso se corta.
+		}
+		$order->update_meta_data(
+			self::META_MOVE,
+			array(
+				'from' => $order->get_status(),
+				'to'   => $status,
+				'meta' => $meta,
+				'note' => $note,
+				'code' => $code,
+			)
+		);
+		$order->save_meta_data();
+		self::finish_move( $order );
+	}
+
+	/** Hace un cambio anotado, o termina el que se cortó. */
+	private static function finish_move( \WC_Order $order ) {
+		$move = $order->get_meta( self::META_MOVE );
+		if ( ! is_array( $move ) || ! isset( $move['to'] ) ) {
+			return;
+		}
+		$is_changed = ! $order->has_status( array( $move['from'], $move['to'] ) );
+		if ( $is_changed && '' === $move['code'] ) {
+			// No llegó a retenerse y ya está en otro estado: la retención se decide de nuevo.
+			$order->delete_meta_data( self::META_MOVE );
+			$order->save_meta_data();
+			return;
+		}
+		foreach ( $move['meta'] as $key => $value ) {
+			$order->update_meta_data( $key, $value );
+		}
+		if ( $move['from'] !== $move['to'] && $order->has_status( $move['from'] ) ) {
+			self::set_status( $order, $move['to'], $move['note'] );
+		} else {
+			$order->save_meta_data();
+			if ( $is_changed ) {
+				$move['note'] .= ' ' . __( 'El estado no se cambió porque alguien lo modificó antes.', 'clearsale-woocommerce' );
+			}
+			if ( $is_changed || $move['from'] === $move['to'] ) {
+				$order->add_order_note( $move['note'] );
+			}
+		}
+		if ( '' === $move['code'] ) {
+			$order->delete_meta_data( self::META_MOVE );
+		} else {
+			$order->update_meta_data( self::META_MOVE, array( 'code' => $move['code'] ) );
+		}
+		$order->save_meta_data();
 	}
 
 	/** Retiene el pedido mientras no hay decisión. */
 	private static function hold( \WC_Order $order ) {
+		self::finish_move( $order );
 		if ( Options::is_passive() || '' !== (string) $order->get_meta( self::META_MANAGED ) ) {
 			return;
 		}
 		$status = Options::get( 'status_analyzing', OrderStatuses::ANALYZING );
-		$order->update_meta_data( self::META_PREVIOUS, $order->get_status() );
-		$order->update_meta_data( self::META_MANAGED, $status );
-		self::set_status( $order, $status, __( 'ClearSale: retenido hasta tener una decisión.', 'clearsale-woocommerce' ) );
+		self::move(
+			$order,
+			$status,
+			__( 'ClearSale: retenido hasta tener una decisión.', 'clearsale-woocommerce' ),
+			array(
+				self::META_PREVIOUS => $order->get_status(),
+				self::META_MANAGED  => $status,
+			)
+		);
 	}
 
 	private static function fail( \WC_Order $order, $message ) {
@@ -535,49 +727,70 @@ final class Analysis {
 	 * @return bool Falso si otro proceso tiene el pedido en uso.
 	 */
 	public static function apply( \WC_Order $order, $code, $score ) {
-		$changed = null;
-		$is_done = self::locked(
-			$order->get_id(),
-			static function ( \WC_Order $order ) use ( $code, $score, &$changed ) {
-				$changed = self::apply_locked( $order, $code, $score ) ? $order : null;
+		$order_id = $order->get_id();
+		$is_done  = self::locked(
+			$order_id,
+			static function ( \WC_Order $order ) use ( $code, $score ) {
+				self::apply_locked( $order, $code, $score );
 			}
 		);
-		if ( $changed ) {
+		if ( $is_done ) {
+			self::notify( $order_id );
+		}
+		return $is_done;
+	}
+
+	/** Avisa la respuesta anotada. Si el proceso se corta antes de terminar, la consulta siguiente repite el aviso. */
+	private static function notify( $order_id ) {
+		$order = self::reload( $order_id );
+		$move  = $order ? $order->get_meta( self::META_MOVE ) : '';
+		if ( ! is_array( $move ) || isset( $move['to'] ) ) {
+			return;
+		}
+		self::$is_deciding = true;
+		try {
 			/**
 			 * Se ejecuta con cada estado nuevo de ClearSale.
 			 *
 			 * @param \WC_Order $order Pedido.
 			 * @param string    $code  Código de ClearSale.
 			 */
-			do_action( 'csfw_status_received', $changed, $code );
+			do_action( 'csfw_status_received', $order, $move['code'] );
+		} finally {
+			self::$is_deciding = false;
 		}
-		return $is_done;
+		$order = self::reload( $order_id );
+		if ( $order && $move === $order->get_meta( self::META_MOVE ) ) {
+			$order->delete_meta_data( self::META_MOVE );
+			$order->save_meta_data();
+		}
 	}
 
-	/** @return bool Verdadero si la respuesta es nueva. */
 	private static function apply_locked( \WC_Order $order, $code, $score ) {
-		$group = Status::group( $code );
-		if ( self::DONE === $order->get_meta( self::META_STATE ) && ! in_array( $group, array( Status::APPROVED, Status::REJECTED ), true ) ) {
-			return false; // Un aviso atrasado no reabre una decisión.
+		self::finish_move( $order );
+		$group    = Status::group( $code );
+		$is_final = in_array( $group, array( Status::APPROVED, Status::REJECTED ), true );
+		if ( self::DONE === $order->get_meta( self::META_STATE ) && ! $is_final ) {
+			return; // Un aviso atrasado no reabre una decisión.
 		}
 		$managed  = (string) $order->get_meta( self::META_MANAGED );
 		$previous = $order->get_meta( self::META_CODE );
-		$is_new   = $code !== $previous;
-		$is_final = in_array( $group, array( Status::APPROVED, Status::REJECTED ), true );
-		$state    = $is_final ? self::DONE : ( Status::ERROR === $group ? self::FAILED : self::SENT );
-
-		$order->update_meta_data( self::META_STATE, $state );
-		$order->update_meta_data( self::META_CODE, $code );
+		$meta     = array(
+			self::META_STATE => $is_final ? self::DONE : ( Status::ERROR === $group ? self::FAILED : self::SENT ),
+			self::META_CODE  => $code,
+		);
 		if ( '' !== $score ) {
-			$order->update_meta_data( self::META_SCORE, $score );
+			$meta[ self::META_SCORE ] = $score;
 		}
-		$order->save_meta_data();
 
 		// Un pedido retenido espera la decisión aunque el código ya estuviera anotado.
-		$is_waiting = $is_final && '' !== $managed && $order->has_status( $managed )
-			&& Options::get( 'status_analyzing', OrderStatuses::ANALYZING ) === $managed;
-		if ( ! $is_new && ! $is_waiting && Status::ERROR !== $group ) {
-			return false;
+		$is_waiting = $is_final && self::is_held( $order );
+		if ( $code === $previous && ! $is_waiting && Status::ERROR !== $group ) {
+			foreach ( $meta as $key => $value ) {
+				$order->update_meta_data( $key, $value );
+			}
+			$order->save_meta_data();
+			return;
 		}
 
 		$note = sprintf( 'ClearSale: %1$s (%2$s).', Status::label( $code ), $code );
@@ -586,27 +799,23 @@ final class Analysis {
 			$note .= ' ' . sprintf( __( 'Puntaje: %s.', 'clearsale-woocommerce' ), $score );
 		}
 
-		if ( ! $is_final || '' === $managed ) {
-			$order->add_order_note( $note );
-		} elseif ( ! $order->has_status( $managed ) ) {
-			$order->add_order_note( $note . ' ' . __( 'El estado no se cambió porque alguien lo modificó antes.', 'clearsale-woocommerce' ) );
-		} else {
-			$target = Status::APPROVED === $group
-				? Options::get( 'status_approved', (string) $order->get_meta( self::META_PREVIOUS ) )
-				: Options::get( 'status_rejected', OrderStatuses::REJECTED );
-			if ( Status::APPROVED === $group && Status::REJECTED === Status::group( $previous ) ) {
-				// Con el rechazo, la pasarela pudo anular el pago: no se da por pagado lo que no lo estaba.
-				$target = (string) $order->get_meta( self::META_PREVIOUS );
+		$target = $order->get_status();
+		// La primera aprobación ya decidió el estado: la segunda no lo cambia.
+		$is_repeated = $group === Status::group( $previous ) && ! $is_waiting;
+		if ( $is_final && '' !== $managed && ! $is_repeated ) {
+			if ( ! $order->has_status( $managed ) ) {
+				$note .= ' ' . __( 'El estado no se cambió porque alguien lo modificó antes.', 'clearsale-woocommerce' );
+			} else {
+				$target = Status::APPROVED === $group
+					? Options::get( 'status_approved', (string) $order->get_meta( self::META_PREVIOUS ) )
+					: Options::get( 'status_rejected', OrderStatuses::REJECTED );
+				if ( Status::APPROVED === $group && Status::REJECTED === Status::group( $previous ) ) {
+					// Con el rechazo, la pasarela pudo anular el pago: no se da por pagado lo que no lo estaba.
+					$target = (string) $order->get_meta( self::META_PREVIOUS );
+				}
+				$meta[ self::META_MANAGED ] = $target;
 			}
-			$is_repeated = $target === $order->get_meta( self::META_PREVIOUS );
-			$order->update_meta_data( self::META_MANAGED, $target );
-			if ( $is_repeated ) {
-				// El cliente ya recibió este correo al pagar.
-				add_filter( 'woocommerce_email_enabled_customer_' . $target . '_order', '__return_false', 99 );
-			}
-			self::set_status( $order, $target, $note );
-			remove_filter( 'woocommerce_email_enabled_customer_' . $target . '_order', '__return_false', 99 );
 		}
-		return true;
+		self::move( $order, $target, $note, $meta, $code );
 	}
 }
